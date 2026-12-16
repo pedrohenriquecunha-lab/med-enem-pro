@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0d9488" />
+  <title>MED ENEM PRO — Plataforma Inteligente para Medicina (2016–2026)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- PDF.js local para funcionar 100% offline (PC e Android sem internet) -->
+  <script src="vendor/pdf.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <h2>Carregando MED ENEM PRO...</h2>
+      <p>Indexando questões oficiais do ENEM 2016–2026 e seu plano de estudos.</p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">🩺</div>
+        <div>
+          <div class="brand-title">MED ENEM <span class="brand-accent">PRO</span></div>
+          <div class="brand-sub">Acervo Oficial 2016–2026 · Foco Medicina</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="main-nav">
+        <button class="nav-tab active" data-view="dashboard">🏠 Visão Geral</button>
+        <button class="nav-tab" data-view="planner">📅 Plano</button>
+        <button class="nav-tab" data-view="solver">✏️ Questões</button>
+        <button class="nav-tab" data-view="simulados">🎯 Simulados <span id="nav-sim-badge" class="nav-due-badge hidden">⏱️</span></button>
+        <button class="nav-tab" data-view="summaries">📚 Resumos</button>
+        <button class="nav-tab" data-view="reviews">🔁 Revisões <span id="nav-due-badge" class="nav-due-badge hidden">0</span></button>
+        <button class="nav-tab" data-view="topics">📊 Estatísticas</button>
+        <button class="nav-tab" data-view="performance">📈 Desempenho</button>
+        <button class="nav-tab" data-view="essays">✍️ Redações</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-streak-pill" class="gamify-pill streak-pill" title="Sua Ofensiva Diária e Escudos de Proteção">
+          <span id="top-streak-icon">🔥</span><span id="top-streak-val">0d</span>
+        </button>
+        <button id="btn-xp-pill" class="gamify-pill xp-pill" title="Seu Nível, Patente Médica e Conquistas">
+          <span id="top-level-val">Nv.1</span>
+          <span class="xp-pill-sep">·</span>
+          <span id="top-xp-val">0 XP</span>
+        </button>
+        <button id="btn-gh-sync" class="gamify-pill gh-sync-pill" title="Sincronização Automática via GitHub (PC ↔ Celular ↔ Tablet)">
+          <span id="gh-sync-icon">☁️</span><span id="gh-sync-label">Sync</span>
+        </button>
+        <button id="sound-toggle" class="icon-btn" title="Ativar/Desativar efeitos sonoros">🔊</button>
+        <div class="lang-pill" title="Idioma selecionado para Língua Estrangeira">
+          <button class="lang-btn active" data-lang="ingles">EN</button>
+          <button class="lang-btn" data-lang="espanhol">ES</button>
+        </div>
+        <button id="theme-toggle" class="icon-btn" title="Alternar modo claro/escuro">🌙</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ==================== VIEW 1: DASHBOARD ==================== -->
+      <section id="view-dashboard" class="view active">
+        <div class="hero-banner">
+          <div class="hero-left">
+            <span class="hero-kicker" id="hero-kicker">RUMO À APROVAÇÃO EM MEDICINA</span>
+            <h1 id="hero-greeting">Sua Missão de Hoje está pronta</h1>
+            <p id="hero-subtitle">Plano adaptativo cobrindo 100% dos assuntos do ENEM 2016–2026.</p>
+            <div class="hero-cta-row">
+              <button id="btn-start-today" class="btn btn-primary btn-lg">▶ Começar Missão de Hoje</button>
+              <button id="btn-advance-next-day" class="btn btn-outline-light hidden">⏩ Adiantar Próximo Dia</button>
+              <button id="btn-start-reviews-hero" class="btn btn-outline-light" data-goto="reviews">🔁 Revisões de Hoje (<span id="hero-reviews-count">0</span>)</button>
+              <button id="btn-review-wrong-hero" class="btn btn-outline-light">🔥 Revisar Erros (<span id="hero-wrong-count">0</span>)</button>
+              <button class="btn btn-ghost-light" data-goto="planner">⚙️ Ajustar Plano</button>
+            </div>
+          </div>
+          <div class="hero-stats-grid">
+            <div class="hero-stat">
+              <div class="hero-stat-label" id="stat-today-label">Meta de Hoje</div>
+              <div class="hero-stat-value" id="stat-today-progress">0 / 0</div>
+              <div class="mini-bar"><div id="stat-today-bar" class="mini-bar-fill"></div></div>
+              <div class="hero-stat-sub" id="stat-today-sub"></div>
+            </div>
+            <div class="hero-stat">
+              <div class="hero-stat-label">Aproveitamento Geral</div>
+              <div class="hero-stat-value" id="stat-overall-acc">—</div>
+              <div class="hero-stat-sub" id="stat-overall-counts">0 respondidas</div>
+            </div>
+            <div class="hero-stat">
+              <div class="hero-stat-label">Progresso do Plano</div>
+              <div class="hero-stat-value" id="stat-plan-day">Dia 1</div>
+              <div class="hero-stat-sub" id="stat-plan-days-total">de 90 dias</div>
+            </div>
+            <div class="hero-stat">
+              <div class="hero-stat-label">Cobertura do Acervo</div>
+              <div class="hero-stat-value" id="stat-coverage">0%</div>
+              <div class="hero-stat-sub" id="stat-coverage-sub">0 / 1980 questões</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Progressive Resistance Banner (22 -> 90/day) -->
+        <div id="dashboard-ramp-banner" class="card dash-ramp-banner mb-20 hidden"></div>
+
+        <!-- Due Reviews Quick Banner -->
+        <div id="dashboard-srs-banner" class="srs-dashboard-banner card mb-20 hidden"></div>
+
+        <!-- Habit & Dopamine Strip: Career/XP + Daily Quests + 70-Day Consistency Heatmap -->
+        <div class="grid-2col mb-20">
+          <div class="card habit-card">
+            <div class="card-header">
+              <h3>🎯 Desafios de Hoje (Bônus de XP)</h3>
+              <span id="daily-quests-badge" class="badge badge-primary">0 / 3</span>
+            </div>
+            <div id="dashboard-daily-quests"></div>
+          </div>
+
+          <div class="card habit-card">
+            <div class="card-header">
+              <h3>🔥 Carreira Medicina &amp; Consistência</h3>
+              <button id="btn-open-achievements-dash" class="link-btn">🏆 Ver Conquistas (<span id="dash-ach-count">0/16</span>) →</button>
+            </div>
+            <div id="dashboard-career-box"></div>
+            <div class="mt-12">
+              <div class="hbar-head">
+                <span class="muted"><strong>Mapa de Hábito</strong> (últimos 70 dias)</span>
+                <span class="muted" id="dash-streak-detail">🔥 0 dias seguidos · 🛡️ 1 escudo</span>
+              </div>
+              <div id="dashboard-habit-heatmap" class="habit-heatmap"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Areas Overview -->
+        <div class="section-header">
+          <h2>Desempenho por Área de Conhecimento</h2>
+          <span class="muted">Pesos de Medicina priorizam Ciências da Natureza e Matemática</span>
+        </div>
+        <div class="area-cards-grid" id="dashboard-area-cards"></div>
+
+        <!-- Two Column Insights -->
+        <div class="grid-2col">
+          <div class="card">
+            <div class="card-header">
+              <h3>🎯 Termômetro TRI (por Nível de Dificuldade)</h3>
+              <span class="badge badge-info">Estratégia Medicina</span>
+            </div>
+            <div id="dashboard-tri-panel"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>🔥 Top 8 Assuntos Mais Cobrados (2016–2026)</h3>
+              <button class="link-btn" data-goto="topics">Ver ranking completo →</button>
+            </div>
+            <div id="dashboard-top-topics"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>🎯 Assuntos Mais Urgentes para Revisar (Análise de Acerto × Tempo)</h3>
+            <span class="muted">Combina erros lentos (não dominou), erros rápidos (provável chute) e acertos lentos (falta de agilidade)</span>
+          </div>
+          <div id="dashboard-weak-spots"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: STUDY PLANNER ==================== -->
+      <section id="view-planner" class="view">
+        <div class="section-header">
+          <div>
+            <h2>📅 Plano de Estudos Adaptativo &amp; Rampa de Resistência ENEM</h2>
+            <p class="muted">Evolua progressivamente de <strong>22 até 90 questões/dia</strong> para criar resistência real para os dois dias do ENEM (ou use o modo clássico de prazo fixo).</p>
+          </div>
+        </div>
+
+        <!-- Today Goal Met Banner in Planner -->
+        <div id="planner-today-banner" class="card planner-today-banner mb-16 hidden"></div>
+
+        <div class="card planner-config-card">
+          <!-- Plan Mode Tabs -->
+          <div class="plan-mode-switch mb-16">
+            <button type="button" id="btn-plan-mode-progressive" class="btn btn-sm btn-primary" data-plan-mode="progressive">📈 Rampa de Resistência (22 → 90 q/dia)</button>
+            <button type="button" id="btn-plan-mode-fixed" class="btn btn-sm btn-secondary" data-plan-mode="fixed">📅 Prazo Fixo em Dias (Clássico)</button>
+          </div>
+
+          <div class="planner-grid">
+            <div class="form-group">
+              <!-- Progressive Overload Controls -->
+              <div id="plan-progressive-box">
+                <div class="ramp-inputs-grid">
+                  <div>
+                    <label for="plan-start-per-day"><strong>Começar com (Dia 1):</strong></label>
+                    <div class="inline-input-row mt-6">
+                      <input type="number" id="plan-start-per-day" min="5" max="85" value="22" class="input-sm" />
+                      <span class="muted">questões/dia</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label for="plan-target-per-day"><strong>Meta de Resistência (Alvo ENEM):</strong></label>
+                    <div class="inline-input-row mt-6">
+                      <input type="number" id="plan-target-per-day" min="20" max="120" value="90" class="input-sm" />
+                      <span class="muted">questões/dia</span>
+                    </div>
+                  </div>
+                </div>
+
+                <label for="plan-ramp-style" class="mt-12" style="display:block"><strong>Como você quer subir a carga até 90/dia?</strong></label>
+                <select id="plan-ramp-style" class="select-input mt-6">
+                  <option value="fit_pool_weekly">🪜 Degraus Semanais — Fecha o banco atual já batendo 90/dia (~35 dias · 5 semanas)</option>
+                  <option value="fit_pool_daily">📈 Subida Diária Contínua — Aumenta ~2 questões por dia até 90/dia (~35 dias)</option>
+                  <option value="custom_weekly_step">🐢 Subida Gradual por Semana (+X questões a cada 7 dias até 90/dia)</option>
+                </select>
+
+                <div id="plan-weekly-step-row" class="mt-10 hidden">
+                  <label for="plan-weekly-step"><strong>Aumento por semana:</strong></label>
+                  <div class="inline-input-row mt-6">
+                    <span class="muted">+</span>
+                    <input type="number" id="plan-weekly-step" min="2" max="30" value="10" class="input-sm" />
+                    <span class="muted">questões/dia a cada 7 dias</span>
+                  </div>
+                  <div class="preset-chips mt-6">
+                    <button type="button" class="chip-btn ramp-step-chip" data-step="5">+5/sem (Suave)</button>
+                    <button type="button" class="chip-btn ramp-step-chip" data-step="8">+8/sem (Equilibrado)</button>
+                    <button type="button" class="chip-btn ramp-step-chip" data-step="10">+10/sem (Forte)</button>
+                    <button type="button" class="chip-btn ramp-step-chip" data-step="14">+14/sem (Intensivo)</button>
+                  </div>
+                </div>
+
+                <div class="tri-alert info mt-12" id="plan-future-note" style="font-size:0.83rem">
+                  🚀 <strong>Preparado para futuras provas:</strong> quando você adicionar mais provas no futuro, o plano segue automaticamente mantendo sua resistência em <strong>90 questões/dia</strong> (cada nova prova de 180 questões adiciona +2 dias no nível máximo).
+                </div>
+              </div>
+
+              <!-- Classic Fixed-Days Controls -->
+              <div id="plan-fixed-box" class="hidden">
+                <label for="plan-days-range"><strong>Prazo do Plano (em dias):</strong> <span id="plan-days-display" class="accent-text">90 dias</span></label>
+                <input type="range" id="plan-days-range" min="15" max="365" step="5" value="90" />
+                <div class="preset-chips">
+                  <button type="button" class="chip-btn plan-days-chip" data-days="30">30d (Intensivo)</button>
+                  <button type="button" class="chip-btn plan-days-chip" data-days="60">60d</button>
+                  <button type="button" class="chip-btn plan-days-chip" data-days="90">90d</button>
+                  <button type="button" class="chip-btn plan-days-chip" data-days="120">120d</button>
+                  <button type="button" class="chip-btn plan-days-chip" data-days="180">180d (Semestral)</button>
+                  <button type="button" class="chip-btn plan-days-chip" data-days="270">270d</button>
+                  <button type="button" class="chip-btn plan-days-chip" data-days="365">365d (Anual)</button>
+                </div>
+                <div class="inline-input-row mt-10">
+                  <label for="plan-days-num" class="muted">Ou digite exatamente:</label>
+                  <input type="number" id="plan-days-num" min="7" max="730" value="90" class="input-sm" />
+                  <span class="muted">dias</span>
+                  <span class="muted ml-12">ou até a data:</span>
+                  <input type="date" id="plan-target-date" class="input-date" />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="plan-years-scope"><strong>Período das Provas:</strong></label>
+              <select id="plan-years-scope" class="select-input">
+                <option value="all">Todas as 11 edições (2016–2026 · 1.980 questões)</option>
+                <option value="last10">Últimos 10 anos (2017–2026 · 1.800 questões)</option>
+                <option value="last5">Últimos 5 anos (2022–2026 · 900 questões)</option>
+              </select>
+
+              <label for="plan-strategy" class="mt-12"><strong>Estratégia de Organização:</strong></label>
+              <select id="plan-strategy" class="select-input">
+                <option value="medicina_tri">🩺 Foco Medicina (Mais cobrados + Progressão Fácil→Difícil + Mix Diário)</option>
+                <option value="difficulty_asc">📈 Nível de Dificuldade (Todas Fáceis → Médias → Difíceis)</option>
+                <option value="topic_blocks">📚 Blocos por Assunto (Cobre cada assunto por completo)</option>
+                <option value="recent_first">🗓️ Cronológico (Provas mais recentes 2026 → 2016)</option>
+              </select>
+
+              <label class="checkbox-row mt-12">
+                <input type="checkbox" id="plan-exclude-annulled" checked />
+                <span>Excluir questões anuladas pelo INEP da meta diária</span>
+              </label>
+
+              <!-- Visual Resistance Curve Preview -->
+              <div id="plan-ramp-chart-wrap" class="ramp-chart-box mt-12"></div>
+            </div>
+          </div>
+
+          <div class="plan-preview-bar">
+            <div class="plan-preview-metrics">
+              <div class="preview-metric">
+                <span class="muted">Questões / Duração</span>
+                <strong id="preview-total-q">1.969 · 35 dias</strong>
+              </div>
+              <div class="preview-metric highlight">
+                <span class="muted" id="preview-per-day-label">Evolução Diária</span>
+                <strong id="preview-per-day">22 → 90 questões/dia</strong>
+              </div>
+              <div class="preview-metric">
+                <span class="muted">Tempo Estimado/Dia</span>
+                <strong id="preview-time-day">1h06 → 4h30</strong>
+              </div>
+              <div class="preview-metric">
+                <span class="muted">Assuntos Cobertos</span>
+                <strong id="preview-topics-count">55 / 55 (100%)</strong>
+              </div>
+            </div>
+            <button id="btn-save-plan" class="btn btn-primary btn-lg">💾 Aplicar e Gerar Cronograma</button>
+          </div>
+        </div>
+
+        <div class="section-header mt-24">
+          <div class="flex-row gap-12">
+            <h3>Cronograma Diário</h3>
+            <span id="planner-summary-badge" class="badge badge-info"></span>
+          </div>
+          <div class="flex-row gap-8">
+            <button id="btn-jump-current-day" class="btn btn-sm btn-secondary">Ir para Dia Atual</button>
+            <select id="planner-filter-status" class="select-input select-sm">
+              <option value="all">Todos os dias</option>
+              <option value="pending">Pendentes / Em andamento</option>
+              <option value="done">Concluídos</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="planner-days-grid" class="days-grid"></div>
+      </section>
+
+      <!-- ==================== VIEW 3: QUESTION SOLVER ==================== -->
+      <section id="view-solver" class="view">
+        <!-- Session / Filter Bar -->
+        <div class="solver-toolbar card">
+          <div class="solver-mode-info">
+            <span id="solver-session-badge" class="badge badge-primary">Missão do Dia 1</span>
+            <span id="solver-counter" class="solver-counter">Questão 1 de 22</span>
+            <span id="solver-combo-badge" class="combo-badge hidden">🔥 Combo 2x</span>
+            <button id="btn-toggle-filters" class="btn btn-sm btn-secondary">🔍 Filtrar Banco Livre</button>
+          </div>
+
+          <div class="solver-controls">
+            <label class="toggle-inline" title="Ocultar o enunciado até você clicar em Iniciar Questão para medir o tempo real">
+              <input type="checkbox" id="chk-strict-timer" checked />
+              <span>⏱️ Pedir "Iniciar Questão"</span>
+            </label>
+            <label class="toggle-inline" title="Ocultar assunto e dificuldade até você responder">
+              <input type="checkbox" id="chk-blind-mode" />
+              <span>Modo Simulado</span>
+            </label>
+            <label class="toggle-inline" title="Abrir a resolução comentada automaticamente após confirmar resposta">
+              <input type="checkbox" id="chk-auto-reveal" />
+              <span>Auto-exibir explicação</span>
+            </label>
+            <div class="nav-arrows">
+              <button id="btn-prev-q" class="btn btn-sm btn-secondary" title="Anterior (←)">◀ Anterior</button>
+              <button id="btn-next-q" class="btn btn-sm btn-primary" title="Próxima (→)">Próxima ▶</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible Free Filter Panel -->
+        <div id="solver-filter-panel" class="card filter-panel hidden">
+          <div class="filter-grid">
+            <div>
+              <label>Área</label>
+              <select id="flt-area" class="select-input select-sm">
+                <option value="all">Todas as Áreas</option>
+                <option value="CN">Ciências da Natureza (CN)</option>
+                <option value="MT">Matemática (MT)</option>
+                <option value="CH">Ciências Humanas (CH)</option>
+                <option value="LC">Linguagens (LC)</option>
+              </select>
+            </div>
+            <div>
+              <label>Disciplina</label>
+              <select id="flt-disciplina" class="select-input select-sm">
+                <option value="all">Todas as Disciplinas</option>
+              </select>
+            </div>
+            <div>
+              <label>Assunto</label>
+              <select id="flt-assunto" class="select-input select-sm">
+                <option value="all">Todos os Assuntos</option>
+              </select>
+            </div>
+            <div>
+              <label>Dificuldade (TRI)</label>
+              <select id="flt-dificuldade" class="select-input select-sm">
+                <option value="all">Todas</option>
+                <option value="Fácil">Fácil</option>
+                <option value="Médio">Médio</option>
+                <option value="Difícil">Difícil</option>
+              </select>
+            </div>
+            <div>
+              <label>Ano</label>
+              <select id="flt-ano" class="select-input select-sm">
+                <option value="all">Todos (2016–2026)</option>
+              </select>
+            </div>
+            <div>
+              <label>Status</label>
+              <select id="flt-status" class="select-input select-sm">
+                <option value="all">Todas</option>
+                <option value="unanswered">Não respondidas</option>
+                <option value="wrong">Erradas (Caderno de Erros)</option>
+                <option value="correct">Acertadas</option>
+                <option value="bookmarked">Marcadas p/ Revisão</option>
+                <option value="has_doubt">Com Dúvidas Pendentes (📝)</option>
+                <option value="has_note">Todas com Anotações</option>
+                <option value="annulled">Anuladas pelo INEP</option>
+              </select>
+            </div>
+            <div>
+              <label>Ordenar por</label>
+              <select id="flt-sort" class="select-input select-sm">
+                <option value="difficulty_asc">Dificuldade: Fácil → Difícil</option>
+                <option value="difficulty_desc">Dificuldade: Difícil → Fácil</option>
+                <option value="year_desc">Ano: Mais recentes primeiro</option>
+                <option value="year_asc">Ano: Mais antigos primeiro</option>
+                <option value="topic_freq">Assuntos mais cobrados primeiro</option>
+              </select>
+            </div>
+            <div>
+              <label>Buscar texto/título</label>
+              <input type="text" id="flt-search" class="select-input select-sm" placeholder="Ex.: estequiometria, eletrodinâmica..." />
+            </div>
+          </div>
+          <div class="filter-actions">
+            <span id="flt-result-count" class="muted"></span>
+            <div class="flex-row gap-8">
+              <button id="btn-reset-filters" class="btn btn-sm btn-secondary">Limpar Filtros</button>
+              <button id="btn-apply-filters" class="btn btn-sm btn-primary">Aplicar Filtros</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Review Completion Bar (shown only during a Revision Mini-Session) -->
+        <div id="solver-review-bar" class="solver-review-bar card hidden"></div>
+
+        <!-- Question Progress Strip -->
+        <div id="solver-progress-strip" class="progress-strip"></div>
+
+        <!-- SPLIT-SCREEN: LEFT QUESTION (OFFICIAL PDF) | RIGHT HIDDEN EXPLANATION -->
+        <div class="solver-split">
+          <!-- LEFT COLUMN: QUESTION VIEWER + OPTIONS -->
+          <div class="solver-left card">
+            <div class="q-meta-bar">
+              <div class="q-meta-badges" id="q-meta-badges"></div>
+              <div class="q-meta-tools">
+                <button id="btn-bookmark-q" class="btn btn-xs btn-secondary" title="Marcar questão para revisão">🔖 Salvar</button>
+                <button id="btn-pdf-crop" class="btn btn-xs btn-secondary active" title="Focar na coluna da questão">✂️ Foco Coluna</button>
+                <button id="btn-pdf-full" class="btn btn-xs btn-secondary" title="Ver página inteira do caderno">📄 Página Inteira</button>
+                <button id="btn-pdf-base" class="btn btn-xs btn-warning hidden" title="Abrir texto-base compartilhado">📖 Texto-Base</button>
+                <button id="btn-zoom-out" class="btn btn-xs btn-secondary" title="Diminuir zoom">−</button>
+                <button id="btn-zoom-in" class="btn btn-xs btn-secondary" title="Aumentar zoom">+</button>
+                <a id="btn-open-pdf-tab" class="btn btn-xs btn-secondary" target="_blank" title="Abrir PDF original em nova aba">↗ PDF</a>
+              </div>
+            </div>
+
+            <div class="q-title-strip" id="q-title-strip"></div>
+
+            <!-- Question Timer Bar -->
+            <div class="q-timer-bar" id="q-timer-bar">
+              <div class="q-timer-left">
+                <span class="timer-pill" id="q-timer-display">⏱️ 00:00</span>
+                <span class="muted" id="q-timer-target">Meta TRI: 3m 00s</span>
+                <span class="badge hidden" id="q-timer-status-badge"></span>
+              </div>
+              <div class="q-timer-actions">
+                <button id="btn-start-question" class="btn btn-sm btn-primary" title="Iniciar cronômetro e liberar a questão (Espaço)">▶ Iniciar Questão</button>
+                <button id="btn-pause-timer" class="btn btn-sm btn-secondary hidden" title="Pausar/Retomar cronômetro">⏸ Pausar</button>
+                <button id="btn-reset-timer" class="btn btn-xs btn-secondary hidden" title="Zerar cronômetro">↺ Zerar</button>
+              </div>
+            </div>
+
+            <!-- Official PDF Canvas Viewer -->
+            <div class="pdf-viewer-box" id="pdf-viewer-box">
+              <div id="pdf-start-overlay" class="pdf-start-overlay hidden">
+                <div class="pdf-start-card">
+                  <div class="pdf-start-icon">⏱️</div>
+                  <h3 id="pdf-start-title">Questão pronta para iniciar</h3>
+                  <p id="pdf-start-sub" class="muted">Clique no botão abaixo para revelar o enunciado e iniciar o cronômetro com precisão.</p>
+                  <div class="flex-row gap-12" style="justify-content:center; margin-top:14px;">
+                    <button id="btn-start-question-big" class="btn btn-primary btn-lg">▶ Iniciar Questão</button>
+                    <button id="btn-skip-timer-once" class="btn btn-secondary btn-sm">Ver sem cronômetro</button>
+                  </div>
+                  <div class="muted mt-10" style="font-size:0.78rem">Atalho rápido: pressione <kbd>Espaço</kbd> para iniciar</div>
+                </div>
+              </div>
+              <div id="pdf-status-msg" class="pdf-status-msg">Renderizando página oficial da prova...</div>
+              <div id="pdf-canvas-wrap" class="pdf-canvas-wrap">
+                <canvas id="pdf-canvas"></canvas>
+              </div>
+              <iframe id="pdf-fallback-frame" class="pdf-fallback-frame hidden"></iframe>
+            </div>
+
+            <!-- Answer Bar -->
+            <div class="answer-bar" id="answer-bar">
+              <div class="answer-options" id="answer-options">
+                <button class="opt-btn" data-opt="A">A</button>
+                <button class="opt-btn" data-opt="B">B</button>
+                <button class="opt-btn" data-opt="C">C</button>
+                <button class="opt-btn" data-opt="D">D</button>
+                <button class="opt-btn" data-opt="E">E</button>
+              </div>
+              <div class="answer-actions">
+                <button id="btn-confirm-answer" class="btn btn-primary" disabled>Confirmar Resposta</button>
+                <button id="btn-clear-answer" class="btn btn-secondary btn-sm hidden">Refazer</button>
+              </div>
+              <div id="answer-feedback" class="answer-feedback hidden"></div>
+              <div id="q-study-suggestion" class="study-suggestion hidden"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: TOGGLEABLE HIDDEN EXPLANATION + DOUBT/NOTES PAD -->
+          <div class="solver-right-stack">
+            <aside class="solver-right card" id="explanation-panel">
+              <div class="exp-header">
+                <h3>💡 Resposta Explicativa</h3>
+                <button id="btn-toggle-explanation" class="btn btn-sm btn-primary" title="Mostrar ou ocultar resolução (Atalho: R)">
+                  👁️ Mostrar Resolução
+                </button>
+              </div>
+
+              <!-- Locked / Hidden State -->
+              <div id="exp-hidden-state" class="exp-hidden-state">
+                <div class="lock-icon">🔒</div>
+                <h4>Resolução Comentada Oculta</h4>
+                <p>Tente resolver a questão primeiro! Quando quiser conferir o passo a passo e o gabarito oficial, clique no botão acima ou aperte a tecla <kbd>R</kbd>.</p>
+                <button id="btn-reveal-big" class="btn btn-secondary">👁️ Habilitar Resposta Explicativa</button>
+              </div>
+
+              <!-- Visible Explanation State -->
+              <div id="exp-visible-state" class="exp-visible-state hidden">
+                <div id="exp-gabarito-box" class="exp-gabarito-box"></div>
+                <div class="exp-section">
+                  <div class="exp-label">Conceito / Tema Central</div>
+                  <div id="exp-titulo" class="exp-titulo"></div>
+                </div>
+                <div class="exp-section">
+                  <div class="exp-label">Resolução Passo a Passo</div>
+                  <div id="exp-text" class="exp-text"></div>
+                </div>
+                <div class="exp-meta-footer" id="exp-meta-footer"></div>
+                <div id="exp-study-suggestion" class="mt-12"></div>
+                <div class="mt-12">
+                  <button id="btn-open-topic-summary" class="btn btn-sm btn-secondary" style="width:100%">📚 Abrir Resumo Completo deste Assunto</button>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Doubt / Notes Scratchpad right next to the question -->
+            <section class="card q-notes-card" id="q-notes-card">
+              <div class="q-notes-header">
+                <div class="flex-row gap-8">
+                  <h3>📝 Minhas Dúvidas &amp; Anotações</h3>
+                  <span id="q-note-badge" class="badge badge-medio hidden">Pendente</span>
+                </div>
+                <span id="q-note-save-status" class="muted" style="font-size:0.75rem"></span>
+              </div>
+              <textarea
+                id="q-note-input"
+                class="q-note-textarea"
+                rows="4"
+                placeholder="Anote aqui palavras desconhecidas, conceitos para pesquisar ou dúvidas sobre esta questão para tirar depois..."
+              ></textarea>
+              <div class="q-notes-footer">
+                <label class="toggle-inline" id="q-note-resolved-wrap" title="Marcar quando você já tiver tirado esta dúvida">
+                  <input type="checkbox" id="chk-note-resolved" />
+                  <span>✅ Dúvida já tirada</span>
+                </label>
+                <div class="flex-row gap-8">
+                  <button id="btn-clear-note" class="btn btn-xs btn-ghost-danger hidden">🗑️ Apagar</button>
+                  <button id="btn-view-all-notes" class="btn btn-xs btn-secondary" title="Ver todas as dúvidas anotadas">📒 Todas (<span id="q-notes-total-pending">0</span>)</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: TOPIC FREQUENCY STATISTICS ==================== -->
+      <section id="view-topics" class="view">
+        <div class="section-header">
+          <div>
+            <h2>📊 Estatísticas dos Assuntos Mais Cobrados (2016–2026)</h2>
+            <p class="muted">Análise completa de incidência baseada nos 11 anos de provas oficiais do ENEM. Clique em qualquer assunto para treinar suas questões.</p>
+          </div>
+          <div class="flex-row gap-8">
+            <select id="topics-period" class="select-input select-sm">
+              <option value="all">11 anos (2016–2026)</option>
+              <option value="last10">Últimos 10 anos (2017–2026)</option>
+              <option value="last5">Últimos 5 anos (2022–2026)</option>
+            </select>
+            <select id="topics-area" class="select-input select-sm">
+              <option value="all">Todas as Áreas</option>
+              <option value="CN">Ciências da Natureza (CN)</option>
+              <option value="MT">Matemática (MT)</option>
+              <option value="CH">Ciências Humanas (CH)</option>
+              <option value="LC">Linguagens (LC)</option>
+            </select>
+            <select id="topics-disciplina" class="select-input select-sm">
+              <option value="all">Todas as Disciplinas</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="kpi-strip" id="topics-kpi-strip"></div>
+
+        <div class="grid-2col mt-20">
+          <div class="card">
+            <div class="card-header">
+              <h3>Distribuição por Disciplina</h3>
+            </div>
+            <div id="topics-disciplina-chart"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>Distribuição por Nível de Dificuldade (TRI)</h3>
+            </div>
+            <div id="topics-difficulty-chart"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>🏆 Ranking Completo dos Assuntos Mais Cobrados</h3>
+            <span class="muted">Inclui distribuição Fácil / Médio / Difícil e botão de treino direto</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="topics-ranking-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Área</th>
+                  <th>Disciplina</th>
+                  <th>Assunto</th>
+                  <th>Questões</th>
+                  <th>% do Filtro</th>
+                  <th>Fácil / Médio / Difícil</th>
+                  <th>Seu Acerto</th>
+                  <th>Ação</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>🗓️ Mapa de Calor — Incidência por Ano (Top 25 Assuntos)</h3>
+            <span class="muted">Assuntos que aparecem todo ano têm altíssima previsibilidade no ENEM</span>
+          </div>
+          <div class="table-wrap" id="topics-heatmap-wrap"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: PERFORMANCE (HITS & ERRORS) ==================== -->
+      <section id="view-performance" class="view">
+        <div class="section-header">
+          <div>
+            <h2>📈 Meu Desempenho — Erros e Acertos</h2>
+            <p class="muted">Acompanhe sua taxa de acerto por área, disciplina, assunto e nível de dificuldade.</p>
+          </div>
+          <div class="flex-row gap-8">
+            <button id="btn-practice-all-wrong" class="btn btn-sm btn-danger">🔥 Refazer Todas Erradas</button>
+            <button id="btn-export-progress" class="btn btn-sm btn-secondary">⬇️ Exportar Backup</button>
+            <label class="btn btn-sm btn-secondary" style="cursor:pointer;">
+              ⬆️ Importar Backup
+              <input type="file" id="input-import-progress" accept=".json" hidden />
+            </label>
+            <button id="btn-reset-progress" class="btn btn-sm btn-ghost-danger">🗑️ Zerar Respostas</button>
+          </div>
+        </div>
+
+        <div class="kpi-strip" id="perf-kpi-strip"></div>
+
+        <div class="grid-2col mt-20">
+          <div class="card">
+            <div class="card-header">
+              <h3>Acertos e Erros por Área de Conhecimento</h3>
+            </div>
+            <div id="perf-area-bars"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>Acertos e Erros por Nível de Dificuldade (TRI)</h3>
+            </div>
+            <div id="perf-diff-bars"></div>
+          </div>
+        </div>
+
+        <!-- Time & Mastery 4-Quadrant Diagnostic Panel -->
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>⏱️ Análise de Tempo de Resolução × Domínio (4 Quadrantes)</h3>
+            <span class="muted">Mede velocidade + precisão para identificar chutes, insegurança e lacunas reais</span>
+          </div>
+          <div class="kpi-strip" id="perf-time-kpis"></div>
+          <div class="quadrant-grid mt-20" id="perf-quadrants"></div>
+          <div class="mt-20">
+            <div class="sum-block-title">⏱️ Tempo Médio por Área de Conhecimento (Meta ENEM: ~3m 00s/questão)</div>
+            <div id="perf-time-area-bars"></div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>Desempenho Detalhado e Prioridade de Revisão por Assunto</h3>
+            <div class="flex-row gap-8">
+              <select id="perf-sort-mode" class="select-input select-sm">
+                <option value="urgency">Ordenar: Maior Urgência de Revisão</option>
+                <option value="slowest">Ordenar: Maior Tempo Médio</option>
+                <option value="acc_asc">Ordenar: Menor Taxa de Acerto</option>
+              </select>
+              <select id="perf-area-filter" class="select-input select-sm">
+                <option value="all">Todas as Áreas</option>
+                <option value="CN">Ciências da Natureza</option>
+                <option value="MT">Matemática</option>
+                <option value="CH">Ciências Humanas</option>
+                <option value="LC">Linguagens</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="perf-topics-table">
+              <thead>
+                <tr>
+                  <th>Área</th>
+                  <th>Assunto</th>
+                  <th>Resp.</th>
+                  <th>Acertos / Erros</th>
+                  <th>Acerto</th>
+                  <th>Tempo Médio</th>
+                  <th>Diagnóstico (Tempo × Acerto)</th>
+                  <th>Urgência</th>
+                  <th>Ação</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card mt-20" id="notes-notebook-card">
+          <div class="card-header">
+            <h3>📝 Caderno de Dúvidas (<span id="notes-notebook-count">0</span> pendentes)</h3>
+            <div class="flex-row gap-8">
+              <select id="notes-notebook-filter" class="select-input select-sm">
+                <option value="pending">Apenas Dúvidas Pendentes</option>
+                <option value="resolved">Dúvidas Já Tiradas</option>
+                <option value="all">Todas as Anotações</option>
+              </select>
+              <button id="btn-practice-all-doubts" class="btn btn-xs btn-primary">✏️ Abrir Questões com Dúvidas</button>
+            </div>
+          </div>
+          <div id="notes-notebook-list"></div>
+        </div>
+
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>📕 Caderno de Erros (<span id="wrong-notebook-count">0</span> questões)</h3>
+            <span class="muted">Refazer as questões erradas é a forma mais rápida de subir sua nota em Medicina</span>
+          </div>
+          <div id="wrong-notebook-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 6: ESSAYS (REDAÇÕES) ==================== -->
+      <section id="view-essays" class="view">
+        <div class="section-header">
+          <div>
+            <h2>✍️ Acervo Oficial de Temas de Redação (2016–2026)</h2>
+            <p class="muted">Na disputa por Medicina, a meta na Redação é 920–980+. Estude suas apostilas de Redação e treine nas propostas oficiais do ENEM.</p>
+          </div>
+        </div>
+        <div id="essays-cursinho-wrap" class="card mb-20 hidden"></div>
+        <div id="essays-grid" class="essays-grid"></div>
+      </section>
+
+      <!-- ==================== VIEW 7: SUMMARIES (RESUMOS DE ESTUDO) ==================== -->
+      <section id="view-summaries" class="view">
+        <div class="section-header">
+          <div>
+            <h2>📚 Resumos, Resumos Aprofundados (PDFs) &amp; Biblioteca</h2>
+            <p class="muted">Alterne entre o <strong>Resumo Rápido ENEM</strong>, o <strong>Resumo Aprofundado feito a partir dos seus PDFs</strong> e a <strong>Biblioteca completa (298 PDFs)</strong>.</p>
+          </div>
+          <div class="flex-row gap-8">
+            <div class="sum-mode-switch" role="group" aria-label="Modo de exibição">
+              <button id="btn-sum-mode-resumos" class="chip-btn active" type="button">📖 Resumos (ENEM)</button>
+              <button id="btn-sum-mode-aprofundados" class="chip-btn" type="button">📘 Resumos Aprofundados (<span id="deep-total-caps-badge">264</span> PDFs)</button>
+              <button id="btn-sum-mode-biblioteca" class="chip-btn" type="button">📂 Biblioteca do Cursinho (<span id="lib-total-pdfs-badge">298</span> PDFs)</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="sum-filters-bar" class="card sum-filters-bar mb-16">
+          <div class="flex-row gap-8" style="flex-wrap:wrap">
+            <select id="sum-area-filter" class="select-input select-sm">
+              <option value="all">Todas as Áreas</option>
+              <option value="CN">Ciências da Natureza (CN)</option>
+              <option value="MT">Matemática (MT)</option>
+              <option value="CH">Ciências Humanas (CH)</option>
+              <option value="LC">Linguagens (LC)</option>
+              <option value="RED">Redação (RED)</option>
+            </select>
+            <select id="sum-disc-filter" class="select-input select-sm">
+              <option value="all">Todas as Disciplinas</option>
+            </select>
+            <select id="sum-sort" class="select-input select-sm">
+              <option value="disciplina">Organizar por Disciplina (Padrão)</option>
+              <option value="freq">Mais cobrados no ENEM</option>
+              <option value="unstudied">Não estudados primeiro</option>
+            </select>
+            <input type="text" id="sum-search" class="select-input select-sm" placeholder="Buscar matéria, capítulo, subtópico ou PDF..." style="min-width:220px;flex:1" />
+          </div>
+        </div>
+
+        <div id="summaries-resumos-wrap" class="summaries-layout">
+          <aside class="summaries-sidebar card">
+            <div class="summaries-sidebar-head">
+              <strong id="sum-list-count">65 assuntos</strong>
+              <span class="muted" id="sum-studied-count">0 no ciclo</span>
+            </div>
+            <div id="sum-topic-list" class="summaries-list"></div>
+          </aside>
+
+          <article class="summaries-reader card" id="sum-reader">
+            <p class="muted">Selecione um assunto à esquerda para abrir o resumo.</p>
+          </article>
+        </div>
+
+        <div id="summaries-deep-wrap" class="summaries-layout hidden">
+          <aside class="summaries-sidebar card">
+            <div class="summaries-sidebar-head">
+              <strong id="deep-list-count">264 capítulos</strong>
+              <span class="muted">Baseados nos seus PDFs</span>
+            </div>
+            <div id="deep-chapter-list" class="summaries-list"></div>
+          </aside>
+
+          <article class="summaries-reader card" id="deep-reader">
+            <p class="muted">Selecione um capítulo à esquerda para ler o resumo aprofundado feito a partir do seu PDF.</p>
+          </article>
+        </div>
+
+        <div id="summaries-library-wrap" class="hidden"></div>
+      </section>
+
+      <!-- ==================== VIEW 8: SPACED REPETITION REVIEWS (REVISÕES) ==================== -->
+      <section id="view-reviews" class="view">
+        <div class="section-header">
+          <div>
+            <h2>🔁 Sistema de Revisões Periódicas (Repetição Espaçada)</h2>
+            <p class="muted">Vença a Curva do Esquecimento: estude hoje, revise amanhã, depois em 1 semana, 15 dias, 1 mês, 2 meses e 3 meses — com ajuste automático pelo seu domínio.</p>
+          </div>
+          <div class="flex-row gap-8">
+            <button id="btn-toggle-srs-settings" class="btn btn-sm btn-secondary">⚙️ Configurar Intervalos</button>
+            <button class="btn btn-sm btn-primary" data-goto="summaries">+ Estudar Novo Assunto</button>
+          </div>
+        </div>
+
+        <!-- Collapsible SRS Settings Panel -->
+        <div id="srs-settings-panel" class="card srs-settings-panel hidden">
+          <div class="srs-settings-grid">
+            <div>
+              <label><strong>Curva de Revisão (intervalos em dias):</strong></label>
+              <div class="preset-chips mt-10">
+                <button class="chip-btn srs-preset-btn" data-intervals="1,7,15,30,60,90">🩺 Medicina Padrão (1 → 7 → 15 → 30 → 60 → 90d)</button>
+                <button class="chip-btn srs-preset-btn" data-intervals="1,7,30,60,90">📅 Clássico (1 → 7 → 30 → 60 → 90d)</button>
+                <button class="chip-btn srs-preset-btn" data-intervals="1,3,7,14,30,60">⚡ Reta Final (1 → 3 → 7 → 14 → 30 → 60d)</button>
+              </div>
+              <div class="inline-input-row mt-10">
+                <label for="srs-custom-intervals" class="muted">Ou personalize (dias separados por vírgula):</label>
+                <input type="text" id="srs-custom-intervals" class="select-input select-sm" style="width:220px" value="1, 7, 15, 30, 60, 90" />
+                <button id="btn-save-srs-settings" class="btn btn-sm btn-primary">Salvar Curva</button>
+              </div>
+            </div>
+            <div>
+              <label class="checkbox-row">
+                <input type="checkbox" id="chk-srs-auto-enroll" checked />
+                <span><strong>Agendamento automático:</strong> ao resolver questões de um assunto novo, incluí-lo automaticamente no ciclo de revisões (1ª revisão amanhã).</span>
+              </label>
+              <p class="muted mt-10">Regra adaptativa: <strong>✅ Dominei</strong> avança ao próximo intervalo; <strong>⚠️ Esforço</strong> repete o intervalo atual; <strong>❌ Esqueci</strong> reinicia em 1 dia para fixação imediata.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-strip" id="srs-kpi-strip"></div>
+
+        <!-- Due Today Queue -->
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>🔥 Fila de Revisões para Hoje (<span id="srs-due-count">0</span>)</h3>
+            <span class="muted">Leia o resumo ou faça um mini-treino de 5 questões e registre seu nível de domínio</span>
+          </div>
+          <div id="srs-due-list"></div>
+        </div>
+
+        <!-- Time-Based Priority Recommendations -->
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>⏱️ Recomendações de Revisão pelo Tempo de Resolução</h3>
+            <span class="muted">Assuntos em que você demorou muito para acertar, errou devagar (lacuna) ou errou rápido demais (chute)</span>
+          </div>
+          <div id="srs-time-recommendations"></div>
+        </div>
+
+        <!-- 14-Day Forecast Timeline -->
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>📆 Previsão dos Próximos 14 Dias</h3>
+            <span class="muted">Visualize quantas revisões vencem em cada data para evitar acúmulo</span>
+          </div>
+          <div id="srs-forecast-grid" class="srs-forecast-grid"></div>
+        </div>
+
+        <!-- Full SRS Schedule Table -->
+        <div class="card mt-20">
+          <div class="card-header">
+            <h3>🗂️ Todos os Assuntos e Cronograma de Revisão</h3>
+            <div class="flex-row gap-8">
+              <select id="srs-table-filter" class="select-input select-sm">
+                <option value="enrolled">Apenas no ciclo de revisões</option>
+                <option value="due">Vencidas / Hoje</option>
+                <option value="upcoming">Agendadas (Futuras)</option>
+                <option value="not_enrolled">Ainda não iniciados</option>
+                <option value="all">Todos os assuntos</option>
+              </select>
+              <select id="srs-table-area" class="select-input select-sm">
+                <option value="all">Todas as Áreas</option>
+                <option value="CN">CN</option>
+                <option value="MT">MT</option>
+                <option value="CH">CH</option>
+                <option value="LC">LC</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="srs-all-table">
+              <thead>
+                <tr>
+                  <th>Área</th>
+                  <th>Assunto</th>
+                  <th>Status</th>
+                  <th>Estágio da Curva</th>
+                  <th>Última Revisão</th>
+                  <th>Próxima Revisão</th>
+                  <th>Acerto</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 9: REAL ENEM SIMULADOS ==================== -->
+      <section id="view-simulados" class="view">
+        <!-- Sub-view A: Lobby, 90-day Goal Banner, Simulado Stats & 22 Official Exams Catalog -->
+        <div id="sim-lobby-panel">
+          <div class="section-header">
+            <div>
+              <h2>🎯 Simulados Oficiais do ENEM (Condições Reais de Prova)</h2>
+              <p class="muted">Faça qualquer uma das 22 provas oficiais (2016–2026) com cronômetro regressivo oficial, Cartão-Resposta de 90 questões, avisos de 1h / 30min / 15min e estatísticas exclusivas de simulados.</p>
+            </div>
+          </div>
+
+          <!-- 90-Day Goal Readiness Banner -->
+          <div id="sim-90day-banner" class="card sim-readiness-banner mb-16"></div>
+
+          <!-- Active Exam Resume Banner (shown only if a simulado is running) -->
+          <div id="sim-resume-banner" class="card sim-resume-banner hidden mb-16"></div>
+
+          <!-- Dedicated Simulados Statistics -->
+          <div id="sim-stats-section" class="mb-20">
+            <div class="kpi-strip" id="sim-kpi-strip"></div>
+
+            <div class="grid-2col mt-20" id="sim-analytics-grid">
+              <div class="card">
+                <div class="card-header">
+                  <h3>📈 Evolução e Desempenho por Área nos Simulados</h3>
+                  <span class="muted">Separado do estudo diário</span>
+                </div>
+                <div id="sim-area-stats"></div>
+                <div id="sim-evolution-chart" class="mt-16"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>🩺 Coerência TRI &amp; Assuntos Críticos em Prova</h3>
+                  <span class="muted">Onde você perde mais pontos sob pressão</span>
+                </div>
+                <div id="sim-tri-diag"></div>
+                <div id="sim-weak-topics" class="mt-16"></div>
+              </div>
+            </div>
+
+            <div class="card mt-20" id="sim-history-card">
+              <div class="card-header">
+                <h3>🗂️ Histórico de Simulados Concluídos</h3>
+                <span class="muted" id="sim-history-count">0 provas concluídas</span>
+              </div>
+              <div id="sim-history-wrap"></div>
+            </div>
+          </div>
+
+          <!-- Official 22 Exams Catalog -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>📋 Catálogo das 22 Provas Oficiais (2016–2026)</h3>
+                <p class="muted" style="font-size:0.84rem">Dia 1 (2017–2026): 5h30 (LC + CH + Redação) · Dia 2 (2017–2026): 5h00 (CN + MT) · ENEM 2016: Dia 1 4h30 (CH + CN) e Dia 2 5h30 (LC + MT + Redação).</p>
+              </div>
+              <div class="flex-row gap-8" style="flex-wrap:wrap">
+                <select id="sim-catalog-filter" class="select-input select-sm">
+                  <option value="all">Todas as 22 provas</option>
+                  <option value="todo">Ainda não feitas</option>
+                  <option value="done">Já concluídas</option>
+                  <option value="day1">Somente Dia 1</option>
+                  <option value="day2">Somente Dia 2</option>
+                </select>
+              </div>
+            </div>
+            <div id="sim-catalog-grid" class="sim-catalog-grid"></div>
+          </div>
+        </div>
+
+        <!-- Sub-view B: Pre-Start Exam Room (Locked until "Iniciar Prova") -->
+        <div id="sim-prestart-panel" class="hidden"></div>
+
+        <!-- Sub-view C: Active Exam Room (PDF Viewer + Official 90-Bubble Answer Sheet) -->
+        <div id="sim-exam-panel" class="hidden">
+          <div class="sim-exam-topbar card">
+            <div class="sim-exam-id">
+              <span class="badge badge-primary" id="sim-active-badge">ENEM 2025 · Dia 2</span>
+              <strong id="sim-active-title">Ciências da Natureza + Matemática</strong>
+            </div>
+
+            <div class="sim-clock-box" id="sim-clock-box">
+              <span class="sim-clock-label">TEMPO RESTANTE</span>
+              <span class="sim-clock-val" id="sim-clock-display">05:00:00</span>
+            </div>
+
+            <div class="sim-exam-actions">
+              <span class="sim-filled-pill" id="sim-filled-pill">Cartão: 0 / 90</span>
+              <button id="btn-sim-view-essay" type="button" class="btn btn-sm btn-secondary hidden">✍️ Redação</button>
+              <button id="btn-sim-finish-early" type="button" class="btn btn-sm btn-primary">✅ Entregar Prova</button>
+              <button id="btn-sim-leave" type="button" class="btn btn-sm btn-ghost" title="Voltar ao menu (o cronômetro continua correndo)">⏸ Menu</button>
+            </div>
+          </div>
+
+          <div id="sim-inline-warning" class="sim-inline-warning hidden"></div>
+
+          <div class="sim-exam-split">
+            <!-- Left: Blind Exam Booklet Viewer -->
+            <div class="card sim-booklet-pane">
+              <div class="sim-booklet-head">
+                <div class="flex-row gap-8" style="flex-wrap:wrap">
+                  <span class="badge badge-primary" id="sim-q-num-badge">Questão 91</span>
+                  <span class="badge badge-info" id="sim-q-area-badge">CN</span>
+                  <span class="muted" id="sim-q-pos-label" style="font-size:0.82rem">1 de 90</span>
+                </div>
+                <div class="flex-row gap-6" style="flex-wrap:wrap">
+                  <button id="btn-sim-flag" type="button" class="btn btn-xs btn-secondary">🚩 Revisar depois</button>
+                  <button id="btn-sim-pdf-crop" type="button" class="btn btn-xs btn-secondary active">Recorte</button>
+                  <button id="btn-sim-pdf-full" type="button" class="btn btn-xs btn-secondary">Pág. Inteira</button>
+                  <button id="btn-sim-pdf-base" type="button" class="btn btn-xs btn-secondary hidden">📖 Texto-Base</button>
+                  <button id="btn-sim-zoom-out" type="button" class="btn btn-xs btn-secondary">−</button>
+                  <span id="sim-zoom-val" class="muted" style="font-size:0.78rem">100%</span>
+                  <button id="btn-sim-zoom-in" type="button" class="btn btn-xs btn-secondary">+</button>
+                </div>
+              </div>
+
+              <div class="pdf-stage sim-pdf-stage">
+                <div id="sim-pdf-status" class="pdf-status-msg">Carregando caderno de prova...</div>
+                <div id="sim-pdf-canvas-wrap" class="pdf-canvas-wrap">
+                  <canvas id="sim-pdf-canvas"></canvas>
+                </div>
+                <iframe id="sim-pdf-fallback" class="pdf-fallback-frame hidden" title="Caderno ENEM"></iframe>
+              </div>
+
+              <!-- Quick Question Answer Bar (Synced with Official Answer Sheet) -->
+              <div class="sim-quick-answer-bar">
+                <div class="flex-row gap-8" style="flex-wrap:wrap;align-items:center">
+                  <span class="muted" style="font-size:0.82rem;font-weight:700">Marcar no Cartão:</span>
+                  <div class="answer-options" id="sim-quick-opts">
+                    <button type="button" class="opt-btn sim-opt-btn" data-opt="A">A</button>
+                    <button type="button" class="opt-btn sim-opt-btn" data-opt="B">B</button>
+                    <button type="button" class="opt-btn sim-opt-btn" data-opt="C">C</button>
+                    <button type="button" class="opt-btn sim-opt-btn" data-opt="D">D</button>
+                    <button type="button" class="opt-btn sim-opt-btn" data-opt="E">E</button>
+                  </div>
+                  <button id="btn-sim-clear-opt" type="button" class="btn btn-xs btn-ghost">Limpar</button>
+                </div>
+                <div class="flex-row gap-8">
+                  <button id="btn-sim-prev" type="button" class="btn btn-sm btn-secondary">◀ Anterior</button>
+                  <button id="btn-sim-next" type="button" class="btn btn-sm btn-primary">Próxima ▶</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Official ENEM Cartão-Resposta (90 Bubbles) -->
+            <aside class="card sim-omr-pane">
+              <div class="sim-omr-header">
+                <div>
+                  <div class="sim-omr-title">📝 CARTÃO-RESPOSTA</div>
+                  <div class="sim-omr-sub" id="sim-omr-summary">0 preenchidas · 90 em branco</div>
+                </div>
+                <span class="badge badge-info" id="sim-omr-flag-count">🚩 0</span>
+              </div>
+
+              <div class="sim-omr-filters" id="sim-omr-filters">
+                <button type="button" class="chip-btn active" data-omr-flt="all">Todas</button>
+                <button type="button" class="chip-btn" data-omr-flt="blank">Em branco</button>
+                <button type="button" class="chip-btn" data-omr-flt="flagged">🚩 Revisar</button>
+                <button type="button" class="chip-btn" data-omr-flt="filled">Preenchidas</button>
+              </div>
+
+              <div class="sim-omr-cols-head">
+                <span>Nº</span>
+                <span>A</span><span>B</span><span>C</span><span>D</span><span>E</span>
+              </div>
+
+              <div id="sim-omr-list" class="sim-omr-list"></div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Sub-view D: Post-Exam Report & Graded Cartão-Resposta -->
+        <div id="sim-report-panel" class="hidden"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Quick Topic Summary Modal (accessible from Solver, Topics & Reviews) -->
+  <div id="summary-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card card">
+      <div class="modal-top">
+        <span class="badge badge-primary">📚 Resumo de Alto Rendimento</span>
+        <button id="btn-close-summary-modal" class="icon-btn" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="summary-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Achievements, Career & Habit Modal -->
+  <div id="achievements-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card card">
+      <div class="modal-top">
+        <span class="badge badge-primary">🏆 Carreira Medicina, Ofensiva &amp; Conquistas</span>
+        <button id="btn-close-achievements-modal" class="icon-btn" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="achievements-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- GitHub Automatic Cloud Sync Modal -->
+  <div id="github-sync-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card card" style="max-width:640px">
+      <div class="modal-top">
+        <span class="badge badge-primary">☁️ Sincronização Automática via GitHub</span>
+        <button id="btn-close-gh-sync" class="icon-btn" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="github-sync-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Simulado Time Warning / Finish Alert Modal -->
+  <div id="sim-alert-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card card sim-alert-card">
+      <div class="modal-top">
+        <span class="badge badge-dificil" id="sim-alert-badge">⏰ Aviso Oficial de Prova</span>
+        <button id="btn-close-sim-alert" class="icon-btn" title="Fechar">✕</button>
+      </div>
+      <div id="sim-alert-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Simulado Post-Exam Question Inspector Modal -->
+  <div id="sim-review-q-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card card" style="max-width:960px">
+      <div class="modal-top">
+        <span class="badge badge-primary" id="sim-review-q-badge">🔍 Revisão da Questão</span>
+        <button id="btn-close-sim-review-q" class="icon-btn" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="sim-review-q-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Dopamine Toast Stack & Confetti Canvas -->
+  <div id="toast-container" class="toast-container"></div>
+  <canvas id="confetti-canvas" class="confetti-canvas hidden"></canvas>
+</body>
+</html>

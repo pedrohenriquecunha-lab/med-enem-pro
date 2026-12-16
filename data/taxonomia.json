@@ -1,0 +1,115 @@
+{
+  "CN": {
+    "nome": "Ciências da Natureza e suas Tecnologias",
+    "disciplinas": {
+      "Biologia": [
+        "Ecologia e Meio Ambiente",
+        "Citologia e Bioquímica Celular",
+        "Genética e Biotecnologia",
+        "Evolução e Origem da Vida",
+        "Fisiologia Humana e Animal",
+        "Saúde, Doenças e Microbiologia",
+        "Botânica e Zoologia"
+      ],
+      "Química": [
+        "Química Orgânica",
+        "Físico-Química: Termoquímica e Cinética",
+        "Físico-Química: Equilíbrio, pH e Soluções",
+        "Eletroquímica",
+        "Estequiometria e Leis Ponderais",
+        "Ligações Químicas, Interações e Polaridade",
+        "Química Geral, Separação de Misturas e Atomística",
+        "Química Ambiental e Inorgânica"
+      ],
+      "Física": [
+        "Eletrodinâmica e Circuitos Elétricos",
+        "Eletromagnetismo e Eletrostática",
+        "Ondulatória e Acústica",
+        "Óptica",
+        "Termologia e Termodinâmica",
+        "Mecânica: Cinemática e Dinâmica",
+        "Mecânica: Energia, Trabalho, Potência e Impulso",
+        "Hidrostática e Hidrodinâmica"
+      ]
+    }
+  },
+  "MT": {
+    "nome": "Matemática e suas Tecnologias",
+    "disciplinas": {
+      "Matemática": [
+        "Razão, Proporção, Regra de Três e Escalas",
+        "Porcentagem e Matemática Financeira",
+        "Estatística e Análise de Gráficos/Tabelas",
+        "Geometria Plana",
+        "Geometria Espacial e Projeções",
+        "Probabilidade",
+        "Análise Combinatória",
+        "Funções (Afim, Quadrática, Exponencial e Logarítmica)",
+        "Trigonometria",
+        "Aritmética, Conjuntos e Unidades de Medida",
+        "Álgebra, Equações, Sistemas e Inequações",
+        "Sequências e Progressões (PA e PG)",
+        "Geometria Analítica"
+      ]
+    }
+  },
+  "CH": {
+    "nome": "Ciências Humanas e suas Tecnologias",
+    "disciplinas": {
+      "História": [
+        "Brasil Colônia e Império",
+        "Brasil República (1889–atualidade)",
+        "História Geral: Antiguidade e Idade Média",
+        "História Geral: Idade Moderna",
+        "História Geral: Idade Contemporânea",
+        "Patrimônio, Memória e Povos Indígenas/Afro-brasileiros"
+      ],
+      "Geografia": [
+        "Geografia Agrária e Agronegócio",
+        "Geografia Urbana e Mobilidade",
+        "Meio Ambiente, Clima e Geografia Física",
+        "Geopolítica, Globalização e Economia",
+        "Demografia, Migrações e Cartografia"
+      ],
+      "Filosofia": [
+        "Filosofia Antiga e Medieval",
+        "Filosofia Moderna e Teoria do Conhecimento",
+        "Filosofia Contemporânea, Ética e Política"
+      ],
+      "Sociologia": [
+        "Cidadania, Direitos Humanos e Movimentos Sociais",
+        "Cultura, Identidade e Indústria Cultural",
+        "Trabalho, Desigualdade e Estado"
+      ]
+    }
+  },
+  "LC": {
+    "nome": "Linguagens, Códigos e suas Tecnologias",
+    "disciplinas": {
+      "Língua Portuguesa": [
+        "Interpretação de Texto e Argumentação",
+        "Gêneros Textuais e Funções da Linguagem",
+        "Variação Linguística e Norma-Padrão",
+        "Coesão, Coerência e Recursos Expressivos",
+        "Tecnologias da Informação e Comunicação (TICs)"
+      ],
+      "Literatura": [
+        "Literatura Brasileira: Século XIX (Romantismo ao Simbolismo)",
+        "Literatura Brasileira: Modernismo e Contemporânea",
+        "Teoria Literária e Poesia"
+      ],
+      "Artes": [
+        "Artes Visuais, Música e Teatro"
+      ],
+      "Educação Física": [
+        "Esporte, Saúde e Práticas Corporais"
+      ],
+      "Inglês": [
+        "Inglês: Interpretação e Vocabulário"
+      ],
+      "Espanhol": [
+        "Espanhol: Interpretação e Vocabulário"
+      ]
+    }
+  }
+}
