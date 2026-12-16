@@ -1246,15 +1246,19 @@ body.dark .gh-status-line.err { color: #f87171; }
 }
 .ink-canvas.is-drawing {
   pointer-events: auto;
-  touch-action: none;
+  touch-action: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
 }
 .ink-canvas.is-drawing.tool-eraser {
   cursor: cell;
 }
-.ink-canvas.is-drawing.palm-reject {
-  /* Still allow pinch/scroll with fingers when only stylus draws */
-  touch-action: pan-x pan-y pinch-zoom;
+.pdf-ink-stage.is-ink-active {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .ink-toolbar {
   display: flex;

@@ -7392,7 +7392,8 @@ function updateInkCanvasClasses(ctxKey) {
   if (!inkCanvas) return;
   inkCanvas.classList.toggle('is-drawing', st.enabled);
   inkCanvas.classList.toggle('tool-eraser', st.enabled && st.tool === 'eraser');
-  inkCanvas.classList.toggle('palm-reject', st.enabled && st.palmReject);
+  const stage = inkCanvas.closest('.pdf-ink-stage');
+  if (stage) stage.classList.toggle('is-ink-active', st.enabled);
 }
 
 function renderInkToolbar(ctxKey) {
@@ -7569,29 +7570,62 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     return [nx, ny, p];
   };
 
+  // Detect Samsung S-Pen side button (Eraser bit 32 / button 5 OR barrel secondary bit 2 / button 2)
+  const isPenSideButtonEraser = (e) => {
+    if (e.pointerType !== 'pen') return false;
+    return ((e.buttons & 32) !== 0) || e.button === 5 || ((e.buttons & 2) !== 0) || e.button === 2;
+  };
+
+  // Smooth single-finger scroll tracking when "Só Caneta" (Palm Rejection) is ON
+  let touchScrollId = null;
+  let lastTouchY = 0;
+  let lastTouchX = 0;
+
+  // Prevent browser context menu when holding S-Pen side button
+  canvas.addEventListener('contextmenu', (e) => {
+    if (INK_STATE[ctxKey].enabled) e.preventDefault();
+  });
+
+  // Block native touch scroll hijacking during active pen strokes on Android/Samsung browsers
+  canvas.addEventListener('touchstart', (e) => {
+    if (INK_STATE[ctxKey].enabled) e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    if (INK_STATE[ctxKey].enabled) e.preventDefault();
+  }, { passive: false });
+
   canvas.addEventListener('pointerdown', (e) => {
     const st = INK_STATE[ctxKey];
     if (!st.enabled) return;
-    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-    // Auto-enable palm rejection as soon as a real stylus (S-Pen / Apple Pencil) touches the screen!
+    // Auto-enable "Só Caneta" (Palm Rejection) the first time a real S-Pen / stylus is detected
     if (e.pointerType === 'pen' && !st.palmReject) {
       st.palmReject = true;
       updateInkCanvasClasses(ctxKey);
       renderInkToolbar(ctxKey);
     }
+
+    // When "Só Caneta" is ON: ignore palm touches & let a single finger scroll the question smoothly!
     if (st.palmReject && e.pointerType === 'touch') {
-      return; // Ignore palm/finger touches so fingers scroll naturally while pen writes!
+      const isPalm = (e.width && e.width > 28) || (e.height && e.height > 28);
+      if (!isPalm && touchScrollId === null && !st.drawing) {
+        touchScrollId = e.pointerId;
+        lastTouchY = e.clientY;
+        lastTouchX = e.clientX;
+      }
+      return;
     }
 
     e.preventDefault();
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 
+    const effectiveTool = isPenSideButtonEraser(e) ? 'eraser' : st.tool;
     st.drawing = true;
     st.activePointerId = e.pointerId;
     const pt = getNormPoint(e);
     const stroke = {
-      tool: st.tool,
+      tool: effectiveTool,
       color: st.color,
       size: st.size,
       points: [pt]
@@ -7605,8 +7639,37 @@ function bindInkCanvasPointers(ctxKey, canvas) {
 
   canvas.addEventListener('pointermove', (e) => {
     const st = INK_STATE[ctxKey];
+
+    // Programmatic 1-finger scroll while "Só Caneta" is active (never interferes with S-Pen!)
+    if (st.palmReject && e.pointerType === 'touch' && e.pointerId === touchScrollId && !st.drawing) {
+      const dy = lastTouchY - e.clientY;
+      const dx = lastTouchX - e.clientX;
+      lastTouchY = e.clientY;
+      lastTouchX = e.clientX;
+      const scroller = canvas.closest('.pdf-viewer-box, .sim-pdf-stage');
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 4) {
+        scroller.scrollTop += dy;
+        scroller.scrollLeft += dx;
+      } else {
+        window.scrollBy(dx, dy);
+      }
+      return;
+    }
+
     if (!st.drawing || st.activePointerId !== e.pointerId || !st.activeStroke) return;
     e.preventDefault();
+
+    // If user presses/releases the S-Pen side button mid-stroke, start a fresh stroke with the updated tool!
+    const desiredTool = isPenSideButtonEraser(e) ? 'eraser' : st.tool;
+    if (st.activeStroke.tool !== desiredTool) {
+      const pt = getNormPoint(e);
+      const nextStroke = { tool: desiredTool, color: st.color, size: st.size, points: [pt] };
+      st.activeStroke = nextStroke;
+      const key = getInkStorageKey(ctxKey);
+      if (!INK_STATE.strokesByKey[key]) INK_STATE.strokesByKey[key] = [];
+      INK_STATE.strokesByKey[key].push(nextStroke);
+    }
+
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
     for (const ev of events) {
       st.activeStroke.points.push(getNormPoint(ev));
@@ -7614,7 +7677,11 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     redrawAllInkStrokes(ctxKey);
   });
 
-  const endStroke = (e) => {
+  const endPointer = (e) => {
+    if (e.pointerId === touchScrollId) {
+      touchScrollId = null;
+      return;
+    }
     const st = INK_STATE[ctxKey];
     if (!st.drawing || st.activePointerId !== e.pointerId) return;
     st.drawing = false;
@@ -7623,8 +7690,8 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
   };
 
-  canvas.addEventListener('pointerup', endStroke);
-  canvas.addEventListener('pointercancel', endStroke);
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
 }
 
 window.addEventListener('DOMContentLoaded', init);
