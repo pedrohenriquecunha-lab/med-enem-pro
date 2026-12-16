@@ -1805,6 +1805,206 @@ async function getPdfDoc(filename) {
   return doc;
 }
 
+function extractPageQuestionHeaders(textContent, viewport, zoom) {
+  const midX = viewport.width * 0.5;
+  const rawItems = (textContent.items || []).map(it => {
+    const tx = window.pdfjsLib.Util.transform(viewport.transform, it.transform);
+    return { str: (it.str || '').trim(), x: tx[4], y: tx[5] };
+  }).filter(it => it.str.length > 0);
+
+  const buildSide = (items) => {
+    const lines = [];
+    for (const it of items) {
+      let line = lines.find(l => Math.abs(l.y - it.y) < 9 * zoom);
+      if (!line) { line = { y: it.y, parts: [] }; lines.push(line); }
+      line.parts.push(it);
+    }
+    lines.sort((a, b) => a.y - b.y);
+    const lineObjs = lines.map(l => {
+      l.parts.sort((a, b) => a.x - b.x);
+      const compact = l.parts.map(p => p.str).join(' ').replace(/\s+/g, '').toUpperCase();
+      return { y: l.y, compact, minX: l.parts[0].x, maxX: l.parts[l.parts.length - 1].x };
+    });
+
+    const headers = [];
+    const seen = new Set();
+    const sameLineRe = /QUEST[AÃ]O0*(\d{1,3})\b/;
+    const onlyQRe = /QUEST[AÃ]O$/;
+    const onlyNumRe = /^0*(\d{1,3})\b/;
+
+    for (let i = 0; i < lineObjs.length; i++) {
+      const lt = lineObjs[i];
+      let num = null;
+      const m = lt.compact.match(sameLineRe);
+      if (m) {
+        num = parseInt(m[1], 10);
+      } else if (onlyQRe.test(lt.compact) && i + 1 < lineObjs.length) {
+        const nxt = lineObjs[i + 1];
+        if (nxt.y - lt.y <= 32 * zoom) {
+          const m2 = nxt.compact.match(onlyNumRe);
+          if (m2) num = parseInt(m2[1], 10);
+        }
+      }
+      if (num !== null && num >= 1 && num <= 180 && !seen.has(num)) {
+        seen.add(num);
+        headers.push({ num, y: lt.y });
+      }
+    }
+    return { lines: lineObjs, headers };
+  };
+
+  const leftSide = buildSide(rawItems.filter(it => it.x < midX - 8));
+  const rightSide = buildSide(rawItems.filter(it => it.x >= midX - 24));
+  return { leftSide, rightSide, midX };
+}
+
+function drawCalculationScratchpad(ctx, width, startY, padHeight) {
+  ctx.save();
+  ctx.fillStyle = '#fcfcfd';
+  ctx.fillRect(0, startY, width, padHeight);
+
+  // Top divider bar
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, startY, width, 2);
+
+  // Subtle notebook grid
+  const step = 28;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = step; x < width; x += step) {
+    ctx.moveTo(x, startY + 34);
+    ctx.lineTo(x, startY + padHeight);
+  }
+  for (let y = startY + 34 + step; y < startY + padHeight; y += step) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+  }
+  ctx.stroke();
+
+  // Header label
+  ctx.fillStyle = '#64748b';
+  ctx.font = 'bold 14px Inter, Segoe UI, sans-serif';
+  ctx.fillText('📐 Espaço para Cálculos & Rascunho (use a caneta do tablet aqui ou em cima da questão)', 14, startY + 22);
+  ctx.restore();
+}
+
+async function renderSmartQuestionCrop(page, viewport, offscreen, q, zoom, targetCanvas, cropEnabled, extraPadHeight = 0) {
+  const W = offscreen.width;
+  const H = offscreen.height;
+  const headerCut = Math.floor(H * 0.062);
+  const footerCut = Math.floor(H * 0.958);
+  const leftX = Math.floor(W * 0.022);
+  const leftW = Math.floor(W * 0.495);
+  const rightX = Math.floor(W * 0.483);
+  const rightW = Math.floor(W * 0.495);
+
+  let slices = [{ sx: 0, sy: 0, sw: W, sh: H, label: null }];
+
+  if (cropEnabled) {
+    let matched = false;
+    try {
+      const textContent = await page.getTextContent();
+      const { leftSide, rightSide } = extractPageQuestionHeaders(textContent, viewport, zoom);
+      const lIdx = leftSide.headers.findIndex(h => h.num === q.numero);
+      const rIdx = rightSide.headers.findIndex(h => h.num === q.numero);
+
+      if (rIdx !== -1) {
+        const sy = Math.max(headerCut, Math.floor(rightSide.headers[rIdx].y - 34 * zoom));
+        const nextR = rightSide.headers[rIdx + 1];
+        const yEnd = nextR ? Math.min(footerCut, Math.floor(nextR.y - 20 * zoom)) : footerCut;
+        if (yEnd - sy >= 120) {
+          slices = [{ sx: rightX, sy, sw: rightW, sh: yEnd - sy, label: null }];
+          matched = true;
+        }
+      } else if (lIdx !== -1) {
+        const sy = Math.max(headerCut, Math.floor(leftSide.headers[lIdx].y - 34 * zoom));
+        const nextL = leftSide.headers[lIdx + 1];
+        const leftYEnd = nextL ? Math.min(footerCut, Math.floor(nextL.y - 20 * zoom)) : footerCut;
+        const firstR = rightSide.headers[0] || null;
+        const hasRightOverlap = rightSide.headers.some(rh => rh.y >= sy - 35 * zoom && rh.y <= leftYEnd - 25 * zoom);
+
+        if (!nextL) {
+          const rightTopLimit = firstR ? Math.floor(firstR.y - 20 * zoom) : footerCut;
+          const rightTopLines = rightSide.lines.filter(l => l.y >= headerCut + 10 && l.y <= rightTopLimit - 10);
+          const rightStartsLow = !firstR || firstR.y > headerCut + 115 * zoom;
+
+          if (rightStartsLow && rightTopLines.length > 0 && (firstR || rightTopLines[0].y < sy - 30 * zoom)) {
+            const leftSh = Math.max(120, leftYEnd - sy);
+            const rightSh = Math.max(100, rightTopLimit - headerCut);
+            slices = [
+              { sx: leftX, sy, sw: leftW, sh: leftSh, label: null },
+              { sx: rightX, sy: headerCut, sw: rightW, sh: rightSh, label: '↳ continuação da questão (coluna direita)' }
+            ];
+            matched = true;
+          } else if (!firstR && rightTopLines.length > 0) {
+            slices = [{ sx: leftX, sy, sw: Math.floor(W * 0.956), sh: Math.max(140, footerCut - sy), label: null }];
+            matched = true;
+          } else {
+            slices = [{ sx: leftX, sy, sw: leftW, sh: Math.max(120, leftYEnd - sy), label: null }];
+            matched = true;
+          }
+        } else {
+          const wideLines = !hasRightOverlap
+            ? rightSide.lines.filter(l => l.y >= sy && l.y <= leftYEnd - 10)
+            : [];
+          if (!hasRightOverlap && wideLines.length > 0 && rightSide.headers.length === 0) {
+            slices = [{ sx: leftX, sy, sw: Math.floor(W * 0.956), sh: Math.max(140, leftYEnd - sy), label: null }];
+          } else {
+            slices = [{ sx: leftX, sy, sw: leftW, sh: Math.max(120, leftYEnd - sy), label: null }];
+          }
+          matched = true;
+        }
+      }
+    } catch (cropErr) {}
+
+    if (!matched) {
+      if (q.col === 'left') slices = [{ sx: leftX, sy: headerCut, sw: leftW, sh: footerCut - headerCut, label: null }];
+      else if (q.col === 'right') slices = [{ sx: rightX, sy: headerCut, sw: rightW, sh: footerCut - headerCut, label: null }];
+      else slices = [{ sx: leftX, sy: headerCut, sw: Math.floor(W * 0.956), sh: footerCut - headerCut, label: null }];
+    }
+  }
+
+  const sepHeight = 28;
+  const outW = Math.max(...slices.map(s => s.sw));
+  const contentH = slices.reduce((acc, s, idx) => acc + s.sh + (idx > 0 ? sepHeight : 0), 0);
+  const totalH = contentH + (extraPadHeight > 0 ? extraPadHeight : 0);
+
+  targetCanvas.width = outW;
+  targetCanvas.height = totalH;
+  const ctx = targetCanvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, outW, totalH);
+
+  let curY = 0;
+  for (let i = 0; i < slices.length; i++) {
+    const s = slices[i];
+    if (i > 0) {
+      ctx.save();
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, curY, outW, sepHeight);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(10, curY + 1);
+      ctx.lineTo(outW - 10, curY + 1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 13px Inter, Segoe UI, sans-serif';
+      ctx.fillText(s.label || '↳ continuação da questão', 14, curY + 19);
+      ctx.restore();
+      curY += sepHeight;
+    }
+    ctx.drawImage(offscreen, s.sx, s.sy, s.sw, s.sh, 0, curY, s.sw, s.sh);
+    curY += s.sh;
+  }
+
+  if (extraPadHeight > 0) {
+    drawCalculationScratchpad(ctx, outW, contentH, extraPadHeight);
+  }
+}
+
 async function renderQuestionPdf(q) {
   const token = ++STATE.renderToken;
   const statusEl = document.getElementById('pdf-status-msg');
@@ -1815,7 +2015,6 @@ async function renderQuestionPdf(q) {
   const pageNum = STATE.session.pdfMode === 'base' && q.texto_base_page ? q.texto_base_page : q.page;
   const pdfUrl = `./pdfs/${encodeURIComponent(q.arquivo_pdf)}#page=${pageNum}`;
 
-  // Fallback if PDF.js unavailable (offline without cache)
   if (typeof window.pdfjsLib === 'undefined') {
     statusEl.classList.add('hidden');
     canvasWrap.classList.add('hidden');
@@ -1837,90 +2036,22 @@ async function renderQuestionPdf(q) {
 
     const baseScale = 1.85 * STATE.session.zoom;
     const viewport = page.getViewport({ scale: baseScale });
-
-    // Render full page to offscreen canvas first
     const offscreen = document.createElement('canvas');
     offscreen.width = Math.floor(viewport.width);
     offscreen.height = Math.floor(viewport.height);
-    const offCtx = offscreen.getContext('2d');
-    await page.render({ canvasContext: offCtx, viewport }).promise;
+    await page.render({ canvasContext: offscreen.getContext('2d'), viewport }).promise;
     if (token !== STATE.renderToken) return;
 
-    // Determine crop region
-    let sx = 0, sy = 0, sw = offscreen.width, sh = offscreen.height;
-
-    if (STATE.session.pdfMode === 'crop' && q.col !== 'full') {
-      // Crop to left or right column with generous safe padding
-      const headerCut = Math.floor(offscreen.height * 0.065);
-      const footerCut = Math.floor(offscreen.height * 0.955);
-      sy = headerCut;
-      sh = footerCut - headerCut;
-
-      if (q.col === 'left') {
-        sx = Math.floor(offscreen.width * 0.025);
-        sw = Math.floor(offscreen.width * 0.495);
-      } else if (q.col === 'right') {
-        sx = Math.floor(offscreen.width * 0.485);
-        sw = Math.floor(offscreen.width * 0.49);
-      }
-
-      // Try smart vertical crop using PDF.js text layer!
-      try {
-        const textContent = await page.getTextContent();
-        const midX = viewport.width * 0.5;
-        const colItems = textContent.items.map(it => {
-          const tx = window.pdfjsLib.Util.transform(viewport.transform, it.transform);
-          return { str: (it.str || '').trim(), x: tx[4], y: tx[5] };
-        }).filter(it => it.str.length > 0 && (q.col === 'left' ? it.x < midX : it.x >= midX - 25));
-
-        // Group items roughly by line (same Y within 6px)
-        const lines = [];
-        for (const it of colItems) {
-          let line = lines.find(l => Math.abs(l.y - it.y) < 8);
-          if (!line) { line = { y: it.y, parts: [] }; lines.push(line); }
-          line.parts.push(it);
-        }
-        lines.sort((a, b) => a.y - b.y);
-        const lineTexts = lines.map(l => {
-          l.parts.sort((a, b) => a.x - b.x);
-          const text = l.parts.map(p => p.str).join(' ').replace(/\s+/g, '');
-          return { y: l.y, compact: text.toUpperCase() };
-        });
-
-        const qHeaders = [];
-        const qRe = /QUEST[AÃ]O0*(\d{1,3})\b/;
-        for (const lt of lineTexts) {
-          const m = lt.compact.match(qRe);
-          if (m) {
-            qHeaders.push({ num: parseInt(m[1], 10), y: lt.y });
-          }
-        }
-
-        const idx = qHeaders.findIndex(h => h.num === q.numero);
-        if (idx !== -1) {
-          const yStart = Math.max(headerCut, Math.floor(qHeaders[idx].y - 34 * STATE.session.zoom));
-          const yEnd = (idx + 1 < qHeaders.length)
-            ? Math.min(footerCut, Math.floor(qHeaders[idx + 1].y - 22 * STATE.session.zoom))
-            : footerCut;
-          if (yEnd - yStart >= 180) {
-            sy = yStart;
-            sh = yEnd - yStart;
-          }
-        }
-      } catch (cropErr) {
-        // Keep full column crop cleanly
-      }
-    }
-
-    canvas.width = sw;
-    canvas.height = sh;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, sw, sh);
-    ctx.drawImage(offscreen, sx, sy, sw, sh, 0, 0, sw, sh);
+    const extraPad = INK_STATE.solver.scratchpad ? Math.round(520 * STATE.session.zoom) : 0;
+    await renderSmartQuestionCrop(
+      page, viewport, offscreen, q, STATE.session.zoom, canvas,
+      STATE.session.pdfMode === 'crop', extraPad
+    );
+    if (token !== STATE.renderToken) return;
 
     statusEl.classList.add('hidden');
     document.getElementById('pdf-viewer-box').scrollTop = 0;
+    syncInkOverlay('solver', q.id);
   } catch (err) {
     console.warn('PDF.js render failed, falling back to iframe:', err);
     statusEl.classList.add('hidden');
@@ -2600,6 +2731,9 @@ function bindEvents() {
   document.getElementById('github-sync-modal').addEventListener('click', e => {
     if (e.target.id === 'github-sync-modal') closeGitHubSyncModal();
   });
+
+  // Tablet Stylus / Pen Annotation Engine
+  initInkEngine();
 
   // Simulados events
   bindSimuladosEvents();
@@ -6270,57 +6404,18 @@ async function renderSimuladoPdf(q, active) {
     const offscreen = document.createElement('canvas');
     offscreen.width = Math.floor(viewport.width);
     offscreen.height = Math.floor(viewport.height);
-    const offCtx = offscreen.getContext('2d');
-    await page.render({ canvasContext: offCtx, viewport }).promise;
+    await page.render({ canvasContext: offscreen.getContext('2d'), viewport }).promise;
     if (token !== STATE.simUi.renderToken) return;
 
-    let sx = 0, sy = 0, sw = offscreen.width, sh = offscreen.height;
-    if (!isEssayMode && STATE.simUi.pdfMode === 'crop' && q.col !== 'full') {
-      const headerCut = Math.floor(offscreen.height * 0.065);
-      const footerCut = Math.floor(offscreen.height * 0.955);
-      sy = headerCut;
-      sh = footerCut - headerCut;
-      if (q.col === 'left') { sx = Math.floor(offscreen.width * 0.025); sw = Math.floor(offscreen.width * 0.495); }
-      else if (q.col === 'right') { sx = Math.floor(offscreen.width * 0.485); sw = Math.floor(offscreen.width * 0.49); }
+    const extraPad = INK_STATE.sim.scratchpad ? Math.round(520 * STATE.simUi.zoom) : 0;
+    await renderSmartQuestionCrop(
+      page, viewport, offscreen, q, STATE.simUi.zoom, canvas,
+      (!isEssayMode && STATE.simUi.pdfMode === 'crop'), extraPad
+    );
+    if (token !== STATE.simUi.renderToken) return;
 
-      try {
-        const textContent = await page.getTextContent();
-        const midX = viewport.width * 0.5;
-        const colItems = textContent.items.map(it => {
-          const tx = window.pdfjsLib.Util.transform(viewport.transform, it.transform);
-          return { str: (it.str || '').trim(), x: tx[4], y: tx[5] };
-        }).filter(it => it.str.length > 0 && (q.col === 'left' ? it.x < midX : it.x >= midX - 25));
-
-        const lines = [];
-        for (const it of colItems) {
-          let line = lines.find(l => Math.abs(l.y - it.y) < 8);
-          if (!line) { line = { y: it.y, parts: [] }; lines.push(line); }
-          line.parts.push(it);
-        }
-        lines.sort((a, b) => a.y - b.y);
-        const qHeaders = [];
-        const qRe = /QUEST[AÃ]O0*(\d{1,3})\b/;
-        for (const l of lines) {
-          l.parts.sort((a, b) => a.x - b.x);
-          const compact = l.parts.map(p => p.str).join(' ').replace(/\s+/g, '').toUpperCase();
-          const m = compact.match(qRe);
-          if (m) qHeaders.push({ num: parseInt(m[1], 10), y: l.y });
-        }
-        const qIdx = qHeaders.findIndex(h => h.num === q.numero);
-        if (qIdx !== -1) {
-          const yStart = Math.max(headerCut, Math.floor(qHeaders[qIdx].y - 34 * STATE.simUi.zoom));
-          const yEnd = (qIdx + 1 < qHeaders.length)
-            ? Math.min(footerCut, Math.floor(qHeaders[qIdx + 1].y - 22 * STATE.simUi.zoom))
-            : footerCut;
-          if (yEnd - yStart >= 180) { sy = yStart; sh = yEnd - yStart; }
-        }
-      } catch (e) {}
-    }
-
-    canvas.width = sw;
-    canvas.height = sh;
-    canvas.getContext('2d').drawImage(offscreen, sx, sy, sw, sh, 0, 0, sw, sh);
     statusEl.classList.add('hidden');
+    syncInkOverlay('sim', isEssayMode ? `essay_${active.ano}` : q.id);
   } catch (err) {
     statusEl.classList.add('hidden');
     wrap.classList.add('hidden');
@@ -6760,7 +6855,7 @@ async function openSimQuestionInspector(attemptId, qId) {
 
   document.getElementById('sim-review-q-modal').classList.remove('hidden');
 
-  // Render cropped question PDF inside modal
+  // Render smart cropped question PDF inside modal
   try {
     if (typeof window.pdfjsLib !== 'undefined') {
       const doc = await getPdfDoc(q.arquivo_pdf);
@@ -6770,14 +6865,10 @@ async function openSimQuestionInspector(attemptId, qId) {
       off.width = Math.floor(viewport.width);
       off.height = Math.floor(viewport.height);
       await page.render({ canvasContext: off.getContext('2d'), viewport }).promise;
-      let sx = 0, sy = Math.floor(off.height * 0.065), sw = off.width, sh = Math.floor(off.height * 0.89);
-      if (q.col === 'left') { sx = Math.floor(off.width * 0.025); sw = Math.floor(off.width * 0.495); }
-      else if (q.col === 'right') { sx = Math.floor(off.width * 0.485); sw = Math.floor(off.width * 0.49); }
       const cv = document.getElementById('sim-rev-pdf-canvas');
       const st = document.getElementById('sim-rev-pdf-status');
       if (cv) {
-        cv.width = sw; cv.height = sh;
-        cv.getContext('2d').drawImage(off, sx, sy, sw, sh, 0, 0, sw, sh);
+        await renderSmartQuestionCrop(page, viewport, off, q, 0.85, cv, true, 0);
       }
       if (st) st.classList.add('hidden');
     }
@@ -7208,6 +7299,332 @@ function renderGitHubSyncModal() {
       <div id="gh-modal-status" class="gh-status-line">Seu token fica salvo apenas no navegador deste aparelho (nunca vai para o código público).</div>
     </div>
   `;
+}
+
+// ==========================================================================
+// TABLET STYLUS / PEN ANNOTATION & CALCULATION SCRATCHPAD ENGINE
+// ==========================================================================
+
+const INK_COLORS = [
+  { hex: '#111827', name: 'Preto' },
+  { hex: '#2563eb', name: 'Azul' },
+  { hex: '#dc2626', name: 'Vermelho' },
+  { hex: '#059669', name: 'Verde' },
+  { hex: '#facc15', name: 'Amarelo' }
+];
+
+const INK_STATE = {
+  strokesByKey: {}, // `${ctxKey}:${qId}` -> Array<{ tool, color, size, points: [[nx, ny, pressure], ...] }>
+  solver: {
+    enabled: false,
+    tool: 'pen', // 'pen' | 'highlighter' | 'eraser'
+    color: '#2563eb',
+    size: 3,
+    palmReject: false,
+    scratchpad: false,
+    currentQId: null,
+    drawing: false,
+    activePointerId: null,
+    activeStroke: null
+  },
+  sim: {
+    enabled: false,
+    tool: 'pen',
+    color: '#2563eb',
+    size: 3,
+    palmReject: false,
+    scratchpad: false,
+    currentQId: null,
+    drawing: false,
+    activePointerId: null,
+    activeStroke: null
+  }
+};
+
+function getInkEls(ctxKey) {
+  if (ctxKey === 'sim') {
+    return {
+      toggleBtn: document.getElementById('btn-toggle-ink-sim'),
+      toolbar: document.getElementById('ink-toolbar-sim'),
+      pdfCanvas: document.getElementById('sim-pdf-canvas'),
+      inkCanvas: document.getElementById('sim-ink-canvas')
+    };
+  }
+  return {
+    toggleBtn: document.getElementById('btn-toggle-ink-solver'),
+    toolbar: document.getElementById('ink-toolbar-solver'),
+    pdfCanvas: document.getElementById('pdf-canvas'),
+    inkCanvas: document.getElementById('pdf-ink-canvas')
+  };
+}
+
+function initInkEngine() {
+  for (const ctxKey of ['solver', 'sim']) {
+    const els = getInkEls(ctxKey);
+    if (els.toggleBtn) {
+      els.toggleBtn.addEventListener('click', () => toggleInkMode(ctxKey));
+    }
+    if (els.inkCanvas) {
+      bindInkCanvasPointers(ctxKey, els.inkCanvas);
+    }
+    renderInkToolbar(ctxKey);
+  }
+}
+
+function toggleInkMode(ctxKey) {
+  const st = INK_STATE[ctxKey];
+  st.enabled = !st.enabled;
+  const els = getInkEls(ctxKey);
+  if (els.toggleBtn) {
+    els.toggleBtn.classList.toggle('ink-btn-active', st.enabled);
+    els.toggleBtn.textContent = st.enabled ? '✏️ Caneta ON' : '✏️ Caneta';
+  }
+  if (els.toolbar) {
+    els.toolbar.classList.toggle('hidden', !st.enabled);
+  }
+  updateInkCanvasClasses(ctxKey);
+  renderInkToolbar(ctxKey);
+}
+
+function updateInkCanvasClasses(ctxKey) {
+  const st = INK_STATE[ctxKey];
+  const { inkCanvas } = getInkEls(ctxKey);
+  if (!inkCanvas) return;
+  inkCanvas.classList.toggle('is-drawing', st.enabled);
+  inkCanvas.classList.toggle('tool-eraser', st.enabled && st.tool === 'eraser');
+  inkCanvas.classList.toggle('palm-reject', st.enabled && st.palmReject);
+}
+
+function renderInkToolbar(ctxKey) {
+  const st = INK_STATE[ctxKey];
+  const { toolbar } = getInkEls(ctxKey);
+  if (!toolbar) return;
+
+  toolbar.innerHTML = `
+    <div class="ink-group">
+      <button type="button" class="btn btn-xs ${st.tool === 'pen' ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','pen')" title="Caneta">✏️ Caneta</button>
+      <button type="button" class="btn btn-xs ${st.tool === 'highlighter' ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','highlighter')" title="Marca-texto translúcido">🖍️ Grifar</button>
+      <button type="button" class="btn btn-xs ${st.tool === 'eraser' ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','eraser')" title="Borracha (apaga só a tinta)">🧹 Borracha</button>
+    </div>
+
+    <div class="ink-group" title="Cor da tinta">
+      ${INK_COLORS.map(c => `
+        <button type="button" class="ink-swatch ${st.color === c.hex ? 'active' : ''}" style="background:${c.hex}" title="${c.name}" onclick="setInkColor('${ctxKey}','${c.hex}')"></button>
+      `).join('')}
+    </div>
+
+    <div class="ink-group">
+      <button type="button" class="btn btn-xs ${st.size === 2 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',2)" title="Traço fino">Fina</button>
+      <button type="button" class="btn btn-xs ${st.size === 3 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',3)" title="Traço médio">Média</button>
+      <button type="button" class="btn btn-xs ${st.size === 5.5 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',5.5)" title="Traço grosso">Grossa</button>
+    </div>
+
+    <div class="ink-group">
+      <button type="button" class="btn btn-xs ${st.palmReject ? 'ink-btn-active' : 'btn-secondary'}" onclick="toggleInkPalmReject('${ctxKey}')" title="Quando ligado, só a caneta (S-Pen / Apple Pencil) desenha e o dedo/palma só rola a tela">🖐️ Só Caneta</button>
+      <button type="button" class="btn btn-xs ${st.scratchpad ? 'ink-btn-active' : 'btn-secondary'}" onclick="toggleInkScratchpad('${ctxKey}')" title="Adiciona uma folha quadriculada de cálculos abaixo da questão">📐 + Contas</button>
+      <button type="button" class="btn btn-xs btn-secondary" onclick="undoInkStroke('${ctxKey}')" title="Desfazer último traço">↩️</button>
+      <button type="button" class="btn btn-xs btn-ghost-danger" onclick="clearInkCanvas('${ctxKey}')" title="Limpar todo o rascunho desta questão">🗑️</button>
+    </div>
+  `;
+}
+
+function setInkTool(ctxKey, tool) {
+  const st = INK_STATE[ctxKey];
+  st.tool = tool;
+  if (tool === 'highlighter' && st.color === '#111827') {
+    st.color = '#facc15';
+  } else if (tool === 'pen' && st.color === '#facc15') {
+    st.color = '#2563eb';
+  }
+  updateInkCanvasClasses(ctxKey);
+  renderInkToolbar(ctxKey);
+}
+
+function setInkColor(ctxKey, hex) {
+  const st = INK_STATE[ctxKey];
+  st.color = hex;
+  if (st.tool === 'eraser') st.tool = 'pen';
+  updateInkCanvasClasses(ctxKey);
+  renderInkToolbar(ctxKey);
+}
+
+function setInkSize(ctxKey, size) {
+  INK_STATE[ctxKey].size = size;
+  renderInkToolbar(ctxKey);
+}
+
+function toggleInkPalmReject(ctxKey) {
+  INK_STATE[ctxKey].palmReject = !INK_STATE[ctxKey].palmReject;
+  updateInkCanvasClasses(ctxKey);
+  renderInkToolbar(ctxKey);
+}
+
+function toggleInkScratchpad(ctxKey) {
+  INK_STATE[ctxKey].scratchpad = !INK_STATE[ctxKey].scratchpad;
+  renderInkToolbar(ctxKey);
+  if (ctxKey === 'solver') {
+    const q = getQuestionById(STATE.session.questionIds[STATE.session.index]);
+    if (q) renderQuestionPdf(q);
+  } else if (ctxKey === 'sim') {
+    const active = STATE.user.simulados?.active;
+    if (active) {
+      const q = getQuestionById(active.questionIds[active.currentIndex || 0]);
+      if (q) renderSimuladoPdf(q, active);
+    }
+  }
+}
+
+function getInkStorageKey(ctxKey) {
+  const qId = INK_STATE[ctxKey].currentQId || 'default';
+  return `${ctxKey}:${qId}`;
+}
+
+function syncInkOverlay(ctxKey, qId) {
+  const st = INK_STATE[ctxKey];
+  st.currentQId = qId;
+  const { pdfCanvas, inkCanvas } = getInkEls(ctxKey);
+  if (!pdfCanvas || !inkCanvas) return;
+  inkCanvas.width = pdfCanvas.width;
+  inkCanvas.height = pdfCanvas.height;
+  updateInkCanvasClasses(ctxKey);
+  redrawAllInkStrokes(ctxKey);
+}
+
+function drawSingleStroke(ctx, stroke, w, h) {
+  const pts = stroke.points;
+  if (!pts || !pts.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const scaleFactor = Math.max(0.8, w / 650);
+  if (stroke.tool === 'eraser') {
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = 'rgba(0,0,0,1)';
+    ctx.lineWidth = stroke.size * 6.5 * scaleFactor;
+  } else if (stroke.tool === 'highlighter') {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 0.38;
+    ctx.strokeStyle = stroke.color;
+    ctx.lineWidth = stroke.size * 5.2 * scaleFactor;
+  } else {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = stroke.color;
+    const avgP = pts[0][2] && pts[0][2] > 0.05 ? (0.65 + pts[0][2] * 0.7) : 1;
+    ctx.lineWidth = stroke.size * scaleFactor * avgP;
+  }
+
+  ctx.beginPath();
+  if (pts.length === 1) {
+    const x0 = pts[0][0] * w;
+    const y0 = pts[0][1] * w;
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + 0.5, y0 + 0.5);
+  } else {
+    ctx.moveTo(pts[0][0] * w, pts[0][1] * w);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const xc = ((pts[i][0] + pts[i + 1][0]) * 0.5) * w;
+      const yc = ((pts[i][1] + pts[i + 1][1]) * 0.5) * w;
+      ctx.quadraticCurveTo(pts[i][0] * w, pts[i][1] * w, xc, yc);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last[0] * w, last[1] * w);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function redrawAllInkStrokes(ctxKey) {
+  const { inkCanvas } = getInkEls(ctxKey);
+  if (!inkCanvas) return;
+  const ctx = inkCanvas.getContext('2d');
+  ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  const strokes = INK_STATE.strokesByKey[getInkStorageKey(ctxKey)] || [];
+  for (const s of strokes) {
+    drawSingleStroke(ctx, s, inkCanvas.width, inkCanvas.height);
+  }
+}
+
+function undoInkStroke(ctxKey) {
+  const key = getInkStorageKey(ctxKey);
+  const arr = INK_STATE.strokesByKey[key];
+  if (arr && arr.length) {
+    arr.pop();
+    redrawAllInkStrokes(ctxKey);
+  }
+}
+
+function clearInkCanvas(ctxKey) {
+  const key = getInkStorageKey(ctxKey);
+  INK_STATE.strokesByKey[key] = [];
+  redrawAllInkStrokes(ctxKey);
+}
+
+function bindInkCanvasPointers(ctxKey, canvas) {
+  const getNormPoint = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const nx = rect.width ? (e.clientX - rect.left) / rect.width : 0;
+    const ny = rect.width ? (e.clientY - rect.top) / rect.width : 0;
+    const p = typeof e.pressure === 'number' && e.pressure > 0 ? e.pressure : 0.5;
+    return [nx, ny, p];
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const st = INK_STATE[ctxKey];
+    if (!st.enabled) return;
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+
+    // Auto-enable palm rejection as soon as a real stylus (S-Pen / Apple Pencil) touches the screen!
+    if (e.pointerType === 'pen' && !st.palmReject) {
+      st.palmReject = true;
+      updateInkCanvasClasses(ctxKey);
+      renderInkToolbar(ctxKey);
+    }
+    if (st.palmReject && e.pointerType === 'touch') {
+      return; // Ignore palm/finger touches so fingers scroll naturally while pen writes!
+    }
+
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+
+    st.drawing = true;
+    st.activePointerId = e.pointerId;
+    const pt = getNormPoint(e);
+    const stroke = {
+      tool: st.tool,
+      color: st.color,
+      size: st.size,
+      points: [pt]
+    };
+    st.activeStroke = stroke;
+    const key = getInkStorageKey(ctxKey);
+    if (!INK_STATE.strokesByKey[key]) INK_STATE.strokesByKey[key] = [];
+    INK_STATE.strokesByKey[key].push(stroke);
+    redrawAllInkStrokes(ctxKey);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const st = INK_STATE[ctxKey];
+    if (!st.drawing || st.activePointerId !== e.pointerId || !st.activeStroke) return;
+    e.preventDefault();
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+    for (const ev of events) {
+      st.activeStroke.points.push(getNormPoint(ev));
+    }
+    redrawAllInkStrokes(ctxKey);
+  });
+
+  const endStroke = (e) => {
+    const st = INK_STATE[ctxKey];
+    if (!st.drawing || st.activePointerId !== e.pointerId) return;
+    st.drawing = false;
+    st.activePointerId = null;
+    st.activeStroke = null;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+  };
+
+  canvas.addEventListener('pointerup', endStroke);
+  canvas.addEventListener('pointercancel', endStroke);
 }
 
 window.addEventListener('DOMContentLoaded', init);

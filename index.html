@@ -454,7 +454,8 @@
               <div class="q-meta-badges" id="q-meta-badges"></div>
               <div class="q-meta-tools">
                 <button id="btn-bookmark-q" class="btn btn-xs btn-secondary" title="Marcar questão para revisão">🔖 Salvar</button>
-                <button id="btn-pdf-crop" class="btn btn-xs btn-secondary active" title="Focar na coluna da questão">✂️ Foco Coluna</button>
+                <button id="btn-toggle-ink-solver" class="btn btn-xs btn-secondary" title="Ativar caneta / rascunho em cima da questão (ideal para caneta do tablet)">✏️ Caneta</button>
+                <button id="btn-pdf-crop" class="btn btn-xs btn-secondary active" title="Focar na questão">✂️ Foco Questão</button>
                 <button id="btn-pdf-full" class="btn btn-xs btn-secondary" title="Ver página inteira do caderno">📄 Página Inteira</button>
                 <button id="btn-pdf-base" class="btn btn-xs btn-warning hidden" title="Abrir texto-base compartilhado">📖 Texto-Base</button>
                 <button id="btn-zoom-out" class="btn btn-xs btn-secondary" title="Diminuir zoom">−</button>
@@ -479,6 +480,9 @@
               </div>
             </div>
 
+            <!-- Tablet Stylus / Pen Annotation Toolbar (Solver) -->
+            <div id="ink-toolbar-solver" class="ink-toolbar hidden" data-ink-ctx="solver"></div>
+
             <!-- Official PDF Canvas Viewer -->
             <div class="pdf-viewer-box" id="pdf-viewer-box">
               <div id="pdf-start-overlay" class="pdf-start-overlay hidden">
@@ -495,7 +499,10 @@
               </div>
               <div id="pdf-status-msg" class="pdf-status-msg">Renderizando página oficial da prova...</div>
               <div id="pdf-canvas-wrap" class="pdf-canvas-wrap">
-                <canvas id="pdf-canvas"></canvas>
+                <div class="pdf-ink-stage">
+                  <canvas id="pdf-canvas"></canvas>
+                  <canvas id="pdf-ink-canvas" class="ink-canvas"></canvas>
+                </div>
               </div>
               <iframe id="pdf-fallback-frame" class="pdf-fallback-frame hidden"></iframe>
             </div>
@@ -1071,6 +1078,7 @@
                 </div>
                 <div class="flex-row gap-6" style="flex-wrap:wrap">
                   <button id="btn-sim-flag" type="button" class="btn btn-xs btn-secondary">🚩 Revisar depois</button>
+                  <button id="btn-toggle-ink-sim" type="button" class="btn btn-xs btn-secondary" title="Escrever e fazer contas por cima da questão com caneta do tablet">✏️ Caneta</button>
                   <button id="btn-sim-pdf-crop" type="button" class="btn btn-xs btn-secondary active">Recorte</button>
                   <button id="btn-sim-pdf-full" type="button" class="btn btn-xs btn-secondary">Pág. Inteira</button>
                   <button id="btn-sim-pdf-base" type="button" class="btn btn-xs btn-secondary hidden">📖 Texto-Base</button>
@@ -1080,10 +1088,16 @@
                 </div>
               </div>
 
+              <!-- Tablet Stylus / Pen Annotation Toolbar (Simulado) -->
+              <div id="ink-toolbar-sim" class="ink-toolbar hidden" data-ink-ctx="sim"></div>
+
               <div class="pdf-stage sim-pdf-stage">
                 <div id="sim-pdf-status" class="pdf-status-msg">Carregando caderno de prova...</div>
                 <div id="sim-pdf-canvas-wrap" class="pdf-canvas-wrap">
-                  <canvas id="sim-pdf-canvas"></canvas>
+                  <div class="pdf-ink-stage">
+                    <canvas id="sim-pdf-canvas"></canvas>
+                    <canvas id="sim-ink-canvas" class="ink-canvas"></canvas>
+                  </div>
                 </div>
                 <iframe id="sim-pdf-fallback" class="pdf-fallback-frame hidden" title="Caderno ENEM"></iframe>
               </div>
