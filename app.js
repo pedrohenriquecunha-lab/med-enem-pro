@@ -7350,6 +7350,7 @@ function getInkEls(ctxKey) {
     return {
       toggleBtn: document.getElementById('btn-toggle-ink-sim'),
       toolbar: document.getElementById('ink-toolbar-sim'),
+      fab: document.getElementById('ink-fab-sim'),
       pdfCanvas: document.getElementById('sim-pdf-canvas'),
       inkCanvas: document.getElementById('sim-ink-canvas')
     };
@@ -7357,6 +7358,7 @@ function getInkEls(ctxKey) {
   return {
     toggleBtn: document.getElementById('btn-toggle-ink-solver'),
     toolbar: document.getElementById('ink-toolbar-solver'),
+    fab: document.getElementById('ink-fab-solver'),
     pdfCanvas: document.getElementById('pdf-canvas'),
     inkCanvas: document.getElementById('pdf-ink-canvas')
   };
@@ -7385,6 +7387,9 @@ function toggleInkMode(ctxKey) {
   }
   if (els.toolbar) {
     els.toolbar.classList.toggle('hidden', !st.enabled);
+  }
+  if (els.fab) {
+    els.fab.classList.toggle('hidden', !st.enabled);
   }
   updateInkCanvasClasses(ctxKey);
   renderInkToolbar(ctxKey);
@@ -7442,6 +7447,16 @@ function renderInkToolbar(ctxKey) {
       <button type="button" class="btn btn-xs btn-ghost-danger" onclick="clearInkCanvas('${ctxKey}')" title="Limpar todo o rascunho desta questão">🗑️</button>
     </div>
   `;
+
+  const { fab } = getInkEls(ctxKey);
+  if (fab) {
+    fab.classList.toggle('hidden', !st.enabled);
+    fab.innerHTML = `
+      <button type="button" class="${!isEraser ? 'is-active' : ''}" onclick="setInkTool('${ctxKey}','${st.lastDrawTool || 'pen'}')">${st.lastDrawTool === 'highlighter' ? '🖍️ Grifar' : '✏️ Caneta'}</button>
+      <button type="button" class="${isEraser ? 'is-eraser-active' : ''}" onclick="setInkTool('${ctxKey}','eraser')">🧹 Borracha</button>
+      <button type="button" onclick="undoInkStroke('${ctxKey}')" title="Desfazer (ou toque com 2 dedos)">↩️</button>
+    `;
+  }
 }
 
 function setInkTool(ctxKey, tool) {
@@ -7604,10 +7619,13 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     return [nx, ny, p];
   };
 
-  // Detect Samsung S-Pen side button (Eraser bit 32 / button 5 OR barrel secondary bit 2 / button 2)
+  // Detect Samsung Galaxy Tab S9 FE S-Pen side button across all known Android browser encodings:
+  // Eraser (bit 32 / button 5), Secondary barrel (bit 2 / button 2), or Aux/Hover button (bit 4 / button 1)
   const isPenSideButtonPressed = (e) => {
     if (e.pointerType !== 'pen') return false;
-    return ((e.buttons & 32) !== 0) || e.button === 5 || ((e.buttons & 2) !== 0) || e.button === 2;
+    return ((e.buttons & 32) !== 0) || e.button === 5 ||
+           ((e.buttons & 2) !== 0) || e.button === 2 ||
+           ((e.buttons & 4) !== 0) || e.button === 1;
   };
 
   let touchScrollId = null;
@@ -7617,6 +7635,11 @@ function bindInkCanvasPointers(ctxKey, canvas) {
   let prevHoverPenBtn = false;
   let penToggleLockUntil = 0;
 
+  // 2-finger quick tap = instant Undo (like Samsung Notes / GoodNotes)
+  const activeTouches = new Map();
+  let twoFingerStartMs = 0;
+  let twoFingerMoved = false;
+
   const tryTogglePenButtonOnce = () => {
     const now = Date.now();
     if (now < penToggleLockUntil) return;
@@ -7624,17 +7647,17 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     togglePenEraserQuick(ctxKey);
   };
 
-  // On Samsung Internet / Firefox / some Chrome builds, clicking the S-Pen button while hovering fires contextmenu or auxclick
+  // On Samsung Internet / Firefox / Chrome, clicking the S-Pen button while hovering can fire contextmenu or auxclick
   canvas.addEventListener('contextmenu', (e) => {
     if (!INK_STATE[ctxKey].enabled) return;
     e.preventDefault();
-    if (Date.now() - lastPenEventMs < 1200) {
+    if (Date.now() - lastPenEventMs < 1500) {
       tryTogglePenButtonOnce();
     }
   });
   canvas.addEventListener('auxclick', (e) => {
     if (!INK_STATE[ctxKey].enabled) return;
-    if (e.pointerType === 'pen' || Date.now() - lastPenEventMs < 1200) {
+    if (e.pointerType === 'pen' || Date.now() - lastPenEventMs < 1500) {
       e.preventDefault();
       tryTogglePenButtonOnce();
     }
@@ -7660,17 +7683,33 @@ function bindInkCanvasPointers(ctxKey, canvas) {
         updateInkCanvasClasses(ctxKey);
         renderInkToolbar(ctxKey);
       }
+      // In-air S-Pen button click (Tab S9 FE often sends pointerdown with pressure===0 & button 1/2/5)
+      if ((e.pressure === 0 || e.button === 1) && isPenSideButtonPressed(e)) {
+        e.preventDefault();
+        tryTogglePenButtonOnce();
+        return;
+      }
     }
 
-    // When "Só Caneta" is ON: ignore palm touches & let a single finger scroll the question smoothly!
-    if (st.palmReject && e.pointerType === 'touch') {
+    // Track fingers for 2-finger tap Undo + smooth 1-finger scroll when "Só Caneta" is ON
+    if (e.pointerType === 'touch') {
       const isPalm = (e.width && e.width > 28) || (e.height && e.height > 28);
-      if (!isPalm && touchScrollId === null && !st.drawing) {
-        touchScrollId = e.pointerId;
-        lastTouchY = e.clientY;
-        lastTouchX = e.clientX;
+      if (!isPalm) {
+        activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouches.size === 2) {
+          twoFingerStartMs = Date.now();
+          twoFingerMoved = false;
+          touchScrollId = null;
+        }
       }
-      return;
+      if (st.palmReject) {
+        if (!isPalm && activeTouches.size === 1 && touchScrollId === null && !st.drawing) {
+          touchScrollId = e.pointerId;
+          lastTouchY = e.clientY;
+          lastTouchX = e.clientX;
+        }
+        return;
+      }
     }
 
     e.preventDefault();
@@ -7704,7 +7743,7 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     if (e.pointerType === 'pen') {
       lastPenEventMs = Date.now();
       if (!st.drawing) {
-        const hoverBtn = ((e.buttons & 32) !== 0) || ((e.buttons & 2) !== 0);
+        const hoverBtn = ((e.buttons & 32) !== 0) || ((e.buttons & 2) !== 0) || ((e.buttons & 4) !== 0) || e.button === 1;
         if (hoverBtn && !prevHoverPenBtn) {
           tryTogglePenButtonOnce();
         }
@@ -7713,8 +7752,15 @@ function bindInkCanvasPointers(ctxKey, canvas) {
       }
     }
 
+    if (e.pointerType === 'touch' && activeTouches.has(e.pointerId)) {
+      const prev = activeTouches.get(e.pointerId);
+      if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 14) {
+        twoFingerMoved = true;
+      }
+    }
+
     // Programmatic 1-finger scroll while "Só Caneta" is active (never interferes with S-Pen!)
-    if (st.palmReject && e.pointerType === 'touch' && e.pointerId === touchScrollId && !st.drawing) {
+    if (st.palmReject && e.pointerType === 'touch' && e.pointerId === touchScrollId && activeTouches.size === 1 && !st.drawing) {
       const dy = lastTouchY - e.clientY;
       const dx = lastTouchX - e.clientX;
       lastTouchY = e.clientY;
@@ -7752,6 +7798,14 @@ function bindInkCanvasPointers(ctxKey, canvas) {
   });
 
   const endPointer = (e) => {
+    if (e.pointerType === 'touch') {
+      const wasTwo = activeTouches.size === 2;
+      activeTouches.delete(e.pointerId);
+      if (wasTwo && !twoFingerMoved && (Date.now() - twoFingerStartMs) < 320) {
+        undoInkStroke(ctxKey);
+        twoFingerStartMs = 0;
+      }
+    }
     if (e.pointerId === touchScrollId) {
       touchScrollId = null;
       return;
