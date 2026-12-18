@@ -7318,8 +7318,10 @@ const INK_STATE = {
   solver: {
     enabled: false,
     tool: 'pen', // 'pen' | 'highlighter' | 'eraser'
+    lastDrawTool: 'pen',
     color: '#2563eb',
-    size: 3,
+    penSize: 3,      // 1.8 = Fina, 3 = Média, 5.5 = Grossa
+    eraserSize: 28,  // 14 = Pequena, 28 = Média, 48 = Grande
     palmReject: false,
     scratchpad: false,
     currentQId: null,
@@ -7330,8 +7332,10 @@ const INK_STATE = {
   sim: {
     enabled: false,
     tool: 'pen',
+    lastDrawTool: 'pen',
     color: '#2563eb',
-    size: 3,
+    penSize: 3,
+    eraserSize: 28,
     palmReject: false,
     scratchpad: false,
     currentQId: null,
@@ -7401,27 +7405,38 @@ function renderInkToolbar(ctxKey) {
   const { toolbar } = getInkEls(ctxKey);
   if (!toolbar) return;
 
+  const isEraser = st.tool === 'eraser';
+
   toolbar.innerHTML = `
     <div class="ink-group">
       <button type="button" class="btn btn-xs ${st.tool === 'pen' ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','pen')" title="Caneta">✏️ Caneta</button>
       <button type="button" class="btn btn-xs ${st.tool === 'highlighter' ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','highlighter')" title="Marca-texto translúcido">🖍️ Grifar</button>
-      <button type="button" class="btn btn-xs ${st.tool === 'eraser' ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','eraser')" title="Borracha (apaga só a tinta)">🧹 Borracha</button>
+      <button type="button" class="btn btn-xs ${isEraser ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkTool('${ctxKey}','eraser')" title="Borracha (apaga só a tinta)">🧹 Borracha</button>
     </div>
 
-    <div class="ink-group" title="Cor da tinta">
-      ${INK_COLORS.map(c => `
-        <button type="button" class="ink-swatch ${st.color === c.hex ? 'active' : ''}" style="background:${c.hex}" title="${c.name}" onclick="setInkColor('${ctxKey}','${c.hex}')"></button>
-      `).join('')}
+    ${!isEraser ? `
+      <div class="ink-group" title="Cor da tinta">
+        ${INK_COLORS.map(c => `
+          <button type="button" class="ink-swatch ${st.color === c.hex ? 'active' : ''}" style="background:${c.hex}" title="${c.name}" onclick="setInkColor('${ctxKey}','${c.hex}')"></button>
+        `).join('')}
+      </div>
+    ` : ''}
+
+    <div class="ink-group" title="${isEraser ? 'Tamanho da Borracha (independente da caneta)' : 'Grossura da Caneta / Marca-Texto'}">
+      <span class="muted" style="font-size:0.74rem;font-weight:700">${isEraser ? '🧹 Borracha:' : '✏️ Traço:'}</span>
+      ${isEraser ? `
+        <button type="button" class="btn btn-xs ${st.eraserSize === 14 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setEraserSize('${ctxKey}',14)" title="Borracha pequena (precisão)">Peq.</button>
+        <button type="button" class="btn btn-xs ${st.eraserSize === 28 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setEraserSize('${ctxKey}',28)" title="Borracha média">Média</button>
+        <button type="button" class="btn btn-xs ${st.eraserSize === 48 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setEraserSize('${ctxKey}',48)" title="Borracha grande (apagar contas rápido)">Grande</button>
+      ` : `
+        <button type="button" class="btn btn-xs ${st.penSize === 1.8 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',1.8)" title="Traço fino">Fina</button>
+        <button type="button" class="btn btn-xs ${st.penSize === 3 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',3)" title="Traço médio">Média</button>
+        <button type="button" class="btn btn-xs ${st.penSize === 5.5 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',5.5)" title="Traço grosso">Grossa</button>
+      `}
     </div>
 
     <div class="ink-group">
-      <button type="button" class="btn btn-xs ${st.size === 2 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',2)" title="Traço fino">Fina</button>
-      <button type="button" class="btn btn-xs ${st.size === 3 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',3)" title="Traço médio">Média</button>
-      <button type="button" class="btn btn-xs ${st.size === 5.5 ? 'ink-btn-active' : 'btn-secondary'}" onclick="setInkSize('${ctxKey}',5.5)" title="Traço grosso">Grossa</button>
-    </div>
-
-    <div class="ink-group">
-      <button type="button" class="btn btn-xs ${st.palmReject ? 'ink-btn-active' : 'btn-secondary'}" onclick="toggleInkPalmReject('${ctxKey}')" title="Quando ligado, só a caneta (S-Pen / Apple Pencil) desenha e o dedo/palma só rola a tela">🖐️ Só Caneta</button>
+      <button type="button" class="btn btn-xs ${st.palmReject ? 'ink-btn-active' : 'btn-secondary'}" onclick="toggleInkPalmReject('${ctxKey}')" title="Quando ligado, só a caneta (S-Pen) escreve; a palma é ignorada e 1 dedo rola a página">🖐️ Só Caneta</button>
       <button type="button" class="btn btn-xs ${st.scratchpad ? 'ink-btn-active' : 'btn-secondary'}" onclick="toggleInkScratchpad('${ctxKey}')" title="Adiciona uma folha quadriculada de cálculos abaixo da questão">📐 + Contas</button>
       <button type="button" class="btn btn-xs btn-secondary" onclick="undoInkStroke('${ctxKey}')" title="Desfazer último traço">↩️</button>
       <button type="button" class="btn btn-xs btn-ghost-danger" onclick="clearInkCanvas('${ctxKey}')" title="Limpar todo o rascunho desta questão">🗑️</button>
@@ -7431,6 +7446,9 @@ function renderInkToolbar(ctxKey) {
 
 function setInkTool(ctxKey, tool) {
   const st = INK_STATE[ctxKey];
+  if (tool === 'pen' || tool === 'highlighter') {
+    st.lastDrawTool = tool;
+  }
   st.tool = tool;
   if (tool === 'highlighter' && st.color === '#111827') {
     st.color = '#facc15';
@@ -7441,16 +7459,32 @@ function setInkTool(ctxKey, tool) {
   renderInkToolbar(ctxKey);
 }
 
+function togglePenEraserQuick(ctxKey) {
+  const st = INK_STATE[ctxKey];
+  if (!st.enabled) return;
+  if (st.tool === 'eraser') {
+    setInkTool(ctxKey, st.lastDrawTool || 'pen');
+  } else {
+    st.lastDrawTool = st.tool || 'pen';
+    setInkTool(ctxKey, 'eraser');
+  }
+}
+
 function setInkColor(ctxKey, hex) {
   const st = INK_STATE[ctxKey];
   st.color = hex;
-  if (st.tool === 'eraser') st.tool = 'pen';
+  if (st.tool === 'eraser') st.tool = st.lastDrawTool || 'pen';
   updateInkCanvasClasses(ctxKey);
   renderInkToolbar(ctxKey);
 }
 
 function setInkSize(ctxKey, size) {
-  INK_STATE[ctxKey].size = size;
+  INK_STATE[ctxKey].penSize = size;
+  renderInkToolbar(ctxKey);
+}
+
+function setEraserSize(ctxKey, size) {
+  INK_STATE[ctxKey].eraserSize = size;
   renderInkToolbar(ctxKey);
 }
 
@@ -7502,17 +7536,17 @@ function drawSingleStroke(ctx, stroke, w, h) {
   if (stroke.tool === 'eraser') {
     ctx.globalCompositeOperation = 'destination-out';
     ctx.strokeStyle = 'rgba(0,0,0,1)';
-    ctx.lineWidth = stroke.size * 6.5 * scaleFactor;
+    ctx.lineWidth = (stroke.size || 28) * scaleFactor;
   } else if (stroke.tool === 'highlighter') {
     ctx.globalCompositeOperation = 'multiply';
     ctx.globalAlpha = 0.38;
     ctx.strokeStyle = stroke.color;
-    ctx.lineWidth = stroke.size * 5.2 * scaleFactor;
+    ctx.lineWidth = (stroke.size || 3) * 5.2 * scaleFactor;
   } else {
     ctx.globalCompositeOperation = 'source-over';
     ctx.strokeStyle = stroke.color;
     const avgP = pts[0][2] && pts[0][2] > 0.05 ? (0.65 + pts[0][2] * 0.7) : 1;
-    ctx.lineWidth = stroke.size * scaleFactor * avgP;
+    ctx.lineWidth = (stroke.size || 3) * scaleFactor * avgP;
   }
 
   ctx.beginPath();
@@ -7571,22 +7605,42 @@ function bindInkCanvasPointers(ctxKey, canvas) {
   };
 
   // Detect Samsung S-Pen side button (Eraser bit 32 / button 5 OR barrel secondary bit 2 / button 2)
-  const isPenSideButtonEraser = (e) => {
+  const isPenSideButtonPressed = (e) => {
     if (e.pointerType !== 'pen') return false;
     return ((e.buttons & 32) !== 0) || e.button === 5 || ((e.buttons & 2) !== 0) || e.button === 2;
   };
 
-  // Smooth single-finger scroll tracking when "Só Caneta" (Palm Rejection) is ON
   let touchScrollId = null;
   let lastTouchY = 0;
   let lastTouchX = 0;
+  let lastPenEventMs = 0;
+  let prevHoverPenBtn = false;
+  let penToggleLockUntil = 0;
 
-  // Prevent browser context menu when holding S-Pen side button
+  const tryTogglePenButtonOnce = () => {
+    const now = Date.now();
+    if (now < penToggleLockUntil) return;
+    penToggleLockUntil = now + 380;
+    togglePenEraserQuick(ctxKey);
+  };
+
+  // On Samsung Internet / Firefox / some Chrome builds, clicking the S-Pen button while hovering fires contextmenu or auxclick
   canvas.addEventListener('contextmenu', (e) => {
-    if (INK_STATE[ctxKey].enabled) e.preventDefault();
+    if (!INK_STATE[ctxKey].enabled) return;
+    e.preventDefault();
+    if (Date.now() - lastPenEventMs < 1200) {
+      tryTogglePenButtonOnce();
+    }
+  });
+  canvas.addEventListener('auxclick', (e) => {
+    if (!INK_STATE[ctxKey].enabled) return;
+    if (e.pointerType === 'pen' || Date.now() - lastPenEventMs < 1200) {
+      e.preventDefault();
+      tryTogglePenButtonOnce();
+    }
   });
 
-  // Block native touch scroll hijacking during active pen strokes on Android/Samsung browsers
+  // Block native touch scroll hijacking during active pen mode on Android/Samsung browsers
   canvas.addEventListener('touchstart', (e) => {
     if (INK_STATE[ctxKey].enabled) e.preventDefault();
   }, { passive: false });
@@ -7599,11 +7653,13 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     if (!st.enabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-    // Auto-enable "Só Caneta" (Palm Rejection) the first time a real S-Pen / stylus is detected
-    if (e.pointerType === 'pen' && !st.palmReject) {
-      st.palmReject = true;
-      updateInkCanvasClasses(ctxKey);
-      renderInkToolbar(ctxKey);
+    if (e.pointerType === 'pen') {
+      lastPenEventMs = Date.now();
+      if (!st.palmReject) {
+        st.palmReject = true;
+        updateInkCanvasClasses(ctxKey);
+        renderInkToolbar(ctxKey);
+      }
     }
 
     // When "Só Caneta" is ON: ignore palm touches & let a single finger scroll the question smoothly!
@@ -7620,14 +7676,17 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     e.preventDefault();
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 
-    const effectiveTool = isPenSideButtonEraser(e) ? 'eraser' : st.tool;
+    const penBtnHeld = isPenSideButtonPressed(e);
+    const effectiveTool = penBtnHeld ? 'eraser' : st.tool;
+    const effectiveSize = effectiveTool === 'eraser' ? st.eraserSize : st.penSize;
+
     st.drawing = true;
     st.activePointerId = e.pointerId;
     const pt = getNormPoint(e);
     const stroke = {
       tool: effectiveTool,
       color: st.color,
-      size: st.size,
+      size: effectiveSize,
       points: [pt]
     };
     st.activeStroke = stroke;
@@ -7639,6 +7698,20 @@ function bindInkCanvasPointers(ctxKey, canvas) {
 
   canvas.addEventListener('pointermove', (e) => {
     const st = INK_STATE[ctxKey];
+    if (!st.enabled) return;
+
+    // Detect S-Pen side button click while hovering above the screen (before touching glass!)
+    if (e.pointerType === 'pen') {
+      lastPenEventMs = Date.now();
+      if (!st.drawing) {
+        const hoverBtn = ((e.buttons & 32) !== 0) || ((e.buttons & 2) !== 0);
+        if (hoverBtn && !prevHoverPenBtn) {
+          tryTogglePenButtonOnce();
+        }
+        prevHoverPenBtn = hoverBtn;
+        return;
+      }
+    }
 
     // Programmatic 1-finger scroll while "Só Caneta" is active (never interferes with S-Pen!)
     if (st.palmReject && e.pointerType === 'touch' && e.pointerId === touchScrollId && !st.drawing) {
@@ -7659,11 +7732,12 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     if (!st.drawing || st.activePointerId !== e.pointerId || !st.activeStroke) return;
     e.preventDefault();
 
-    // If user presses/releases the S-Pen side button mid-stroke, start a fresh stroke with the updated tool!
-    const desiredTool = isPenSideButtonEraser(e) ? 'eraser' : st.tool;
+    // If user presses/releases the S-Pen side button mid-stroke, switch seamlessly with proper eraser/pen thickness!
+    const desiredTool = isPenSideButtonPressed(e) ? 'eraser' : st.tool;
     if (st.activeStroke.tool !== desiredTool) {
       const pt = getNormPoint(e);
-      const nextStroke = { tool: desiredTool, color: st.color, size: st.size, points: [pt] };
+      const nextSize = desiredTool === 'eraser' ? st.eraserSize : st.penSize;
+      const nextStroke = { tool: desiredTool, color: st.color, size: nextSize, points: [pt] };
       st.activeStroke = nextStroke;
       const key = getInkStorageKey(ctxKey);
       if (!INK_STATE.strokesByKey[key]) INK_STATE.strokesByKey[key] = [];
@@ -7681,6 +7755,9 @@ function bindInkCanvasPointers(ctxKey, canvas) {
     if (e.pointerId === touchScrollId) {
       touchScrollId = null;
       return;
+    }
+    if (e.pointerType === 'pen') {
+      prevHoverPenBtn = false;
     }
     const st = INK_STATE[ctxKey];
     if (!st.drawing || st.activePointerId !== e.pointerId) return;
