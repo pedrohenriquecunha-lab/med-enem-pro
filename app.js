@@ -1796,13 +1796,129 @@ function renderExplanationPanel(q) {
   }
 }
 
+const PDF_PROMISE_CACHE = new Map();
+const PDF_PAGE_CACHE = new Map(); // key -> { offscreen, viewport, textContent }
+const PDF_PAGE_CACHE_MAX = 8;
+
 async function getPdfDoc(filename) {
   if (STATE.pdfCache.has(filename)) return STATE.pdfCache.get(filename);
+  if (PDF_PROMISE_CACHE.has(filename)) return PDF_PROMISE_CACHE.get(filename);
   const url = `./pdfs/${encodeURIComponent(filename)}`;
-  const loadingTask = window.pdfjsLib.getDocument(url);
-  const doc = await loadingTask.promise;
-  STATE.pdfCache.set(filename, doc);
-  return doc;
+  const p = window.pdfjsLib.getDocument({
+    url,
+    disableAutoFetch: true,
+    disableStream: false,
+    rangeChunkSize: 65536
+  }).promise.then(doc => {
+    STATE.pdfCache.set(filename, doc);
+    PDF_PROMISE_CACHE.delete(filename);
+    return doc;
+  }).catch(err => {
+    PDF_PROMISE_CACHE.delete(filename);
+    throw err;
+  });
+  PDF_PROMISE_CACHE.set(filename, p);
+  return p;
+}
+
+async function getRenderedPdfPage(doc, filename, pageNum, scale) {
+  const key = `${filename}|${pageNum}|${scale.toFixed(2)}`;
+  if (PDF_PAGE_CACHE.has(key)) {
+    const hit = PDF_PAGE_CACHE.get(key);
+    // Refresh LRU order
+    PDF_PAGE_CACHE.delete(key);
+    PDF_PAGE_CACHE.set(key, hit);
+    return hit;
+  }
+  const page = await doc.getPage(pageNum);
+  const viewport = page.getViewport({ scale });
+  const offscreen = document.createElement('canvas');
+  offscreen.width = Math.floor(viewport.width);
+  offscreen.height = Math.floor(viewport.height);
+  const [textContent] = await Promise.all([
+    page.getTextContent().catch(() => ({ items: [] })),
+    page.render({ canvasContext: offscreen.getContext('2d'), viewport }).promise
+  ]);
+  const entry = { offscreen, viewport, textContent };
+  PDF_PAGE_CACHE.set(key, entry);
+  if (PDF_PAGE_CACHE.size > PDF_PAGE_CACHE_MAX) {
+    const oldestKey = PDF_PAGE_CACHE.keys().next().value;
+    PDF_PAGE_CACHE.delete(oldestKey);
+  }
+  return entry;
+}
+
+function prefetchQuestionsInBackground(questionList, baseScale) {
+  if (typeof window.pdfjsLib === 'undefined' || !Array.isArray(questionList) || !questionList.length) return;
+  const run = async () => {
+    for (const q of questionList) {
+      if (!q || !q.arquivo_pdf || !q.page) continue;
+      try {
+        const doc = await getPdfDoc(q.arquivo_pdf);
+        await getRenderedPdfPage(doc, q.arquivo_pdf, q.page, baseScale);
+      } catch (e) {}
+    }
+  };
+  setTimeout(run, 180);
+}
+
+function hasDarkInkInRect(canvas, sx, sy, sw, sh) {
+  const x0 = Math.max(0, Math.floor(sx));
+  const y0 = Math.max(0, Math.floor(sy));
+  const w = Math.min(canvas.width - x0, Math.floor(sw));
+  const h = Math.min(canvas.height - y0, Math.floor(sh));
+  if (w < 8 || h < 8) return false;
+  try {
+    const data = canvas.getContext('2d').getImageData(x0, y0, w, h).data;
+    let darkCount = 0;
+    const step = 7;
+    for (let y = 0; y < h; y += step) {
+      const rowOff = y * w * 4;
+      for (let x = 0; x < w; x += step) {
+        const idx = rowOff + x * 4;
+        if (data[idx] < 215 || data[idx + 1] < 215 || data[idx + 2] < 215) {
+          darkCount++;
+          if (darkCount >= 18) return true;
+        }
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function trimSliceBottomWhitespace(canvas, sx, sy, sw, sh, minH = 120) {
+  const x0 = Math.max(0, Math.floor(sx));
+  const y0 = Math.max(0, Math.floor(sy));
+  const w = Math.min(canvas.width - x0, Math.floor(sw));
+  const h = Math.min(canvas.height - y0, Math.floor(sh));
+  if (w < 10 || h <= minH) return h;
+  try {
+    const data = canvas.getContext('2d').getImageData(x0, y0, w, h).data;
+    for (let y = h - 1; y >= minH; y -= 4) {
+      const rowOff = y * w * 4;
+      for (let x = 8; x < w - 8; x += 6) {
+        const idx = rowOff + x * 4;
+        if (data[idx] < 225 || data[idx + 1] < 225 || data[idx + 2] < 225) {
+          return Math.min(h, y + 22);
+        }
+      }
+    }
+  } catch (e) {}
+  return h;
+}
+
+function isNonQuestionCoverOrBanner(lines) {
+  if (!lines || !lines.length) return true;
+  const joined = lines.map(l => l.compact).join(' ');
+  if (/PROPOSTADEREDA|INSTRU[CÇ][OÕ]ESPARAAREDA|FOLHADERASCUNHO|CART[AÃ]ORESPOSTA/.test(joined)) return true;
+  // Filter out pure ENEM section header lines; check if any real question/alternative content remains
+  const substantive = lines.filter(l => {
+    const c = l.compact;
+    if (c.length < 3) return false;
+    if (/^(LINGUAGENS|CI[EÊ]NCIAS|MATEM[AÁ]TICA|QUEST[OÕ]ESDE|OP[CÇ][AÃ]O|INGL[EÊ]S|ESPANHOL|ENEM20\d\d|CADERNO|AZUL|AMARELO|BRANCO|ROSA|P[AÁ]GINA)/.test(c)) return false;
+    return true;
+  });
+  return substantive.length === 0;
 }
 
 function extractPageQuestionHeaders(textContent, viewport, zoom) {
@@ -1889,7 +2005,33 @@ function drawCalculationScratchpad(ctx, width, startY, padHeight) {
   ctx.restore();
 }
 
-async function renderSmartQuestionCrop(page, viewport, offscreen, q, zoom, targetCanvas, cropEnabled, extraPadHeight = 0) {
+async function renderSmartQuestionCrop(doc, filename, pageNum, baseScale, q, zoom, targetCanvas, cropEnabled, extraPadHeight = 0) {
+  let activePageNum = pageNum;
+  let pageData = await getRenderedPdfPage(doc, filename, activePageNum, baseScale);
+
+  // Off-by-1 page auto-recovery if question header is on adjacent page
+  if (cropEnabled) {
+    const probe = extractPageQuestionHeaders(pageData.textContent, pageData.viewport, zoom);
+    const foundHere = probe.leftSide.headers.some(h => h.num === q.numero) || probe.rightSide.headers.some(h => h.num === q.numero);
+    if (!foundHere) {
+      for (const delta of [1, -1]) {
+        const cand = activePageNum + delta;
+        if (cand >= 1 && cand <= doc.numPages) {
+          try {
+            const pCand = await getRenderedPdfPage(doc, filename, cand, baseScale);
+            const pr = extractPageQuestionHeaders(pCand.textContent, pCand.viewport, zoom);
+            if (pr.leftSide.headers.some(h => h.num === q.numero) || pr.rightSide.headers.some(h => h.num === q.numero)) {
+              activePageNum = cand;
+              pageData = pCand;
+              break;
+            }
+          } catch (e) {}
+        }
+      }
+    }
+  }
+
+  const { offscreen, viewport, textContent } = pageData;
   const W = offscreen.width;
   const H = offscreen.height;
   const headerCut = Math.floor(H * 0.062);
@@ -1898,13 +2040,16 @@ async function renderSmartQuestionCrop(page, viewport, offscreen, q, zoom, targe
   const leftW = Math.floor(W * 0.495);
   const rightX = Math.floor(W * 0.483);
   const rightW = Math.floor(W * 0.495);
+  const fullW = Math.floor(W * 0.956);
 
-  let slices = [{ sx: 0, sy: 0, sw: W, sh: H, label: null }];
+  // Each slice carries its own source canvas (`src`) so cross-page slices stitch cleanly!
+  let slices = [{ src: offscreen, sx: 0, sy: 0, sw: W, sh: H, label: null }];
 
   if (cropEnabled) {
     let matched = false;
+    let isLastQuestionOnPage = false;
+
     try {
-      const textContent = await page.getTextContent();
       const { leftSide, rightSide } = extractPageQuestionHeaders(textContent, viewport, zoom);
       const lIdx = leftSide.headers.findIndex(h => h.num === q.numero);
       const rIdx = rightSide.headers.findIndex(h => h.num === q.numero);
@@ -1912,10 +2057,12 @@ async function renderSmartQuestionCrop(page, viewport, offscreen, q, zoom, targe
       if (rIdx !== -1) {
         const sy = Math.max(headerCut, Math.floor(rightSide.headers[rIdx].y - 34 * zoom));
         const nextR = rightSide.headers[rIdx + 1];
-        const yEnd = nextR ? Math.min(footerCut, Math.floor(nextR.y - 20 * zoom)) : footerCut;
-        if (yEnd - sy >= 120) {
-          slices = [{ sx: rightX, sy, sw: rightW, sh: yEnd - sy, label: null }];
+        const rawYEnd = nextR ? Math.min(footerCut, Math.floor(nextR.y - 20 * zoom)) : footerCut;
+        if (rawYEnd - sy >= 110) {
+          const trimmedH = trimSliceBottomWhitespace(offscreen, rightX, sy, rightW, rawYEnd - sy, 110);
+          slices = [{ src: offscreen, sx: rightX, sy, sw: rightW, sh: trimmedH, label: null }];
           matched = true;
+          isLastQuestionOnPage = !nextR;
         }
       } else if (lIdx !== -1) {
         const sy = Math.max(headerCut, Math.floor(leftSide.headers[lIdx].y - 34 * zoom));
@@ -1927,41 +2074,91 @@ async function renderSmartQuestionCrop(page, viewport, offscreen, q, zoom, targe
         if (!nextL) {
           const rightTopLimit = firstR ? Math.floor(firstR.y - 20 * zoom) : footerCut;
           const rightTopLines = rightSide.lines.filter(l => l.y >= headerCut + 10 && l.y <= rightTopLimit - 10);
-          const rightStartsLow = !firstR || firstR.y > headerCut + 115 * zoom;
+          const rightStartsLow = !firstR || firstR.y > headerCut + 105 * zoom;
+          const rightTopHasInk = rightTopLimit - headerCut >= 70 && hasDarkInkInRect(offscreen, rightX + 18, headerCut + 8, rightW - 30, rightTopLimit - headerCut - 14);
+          const rightBandHasWideInk = !firstR && hasDarkInkInRect(offscreen, rightX + 24, sy + 12, rightW - 36, leftYEnd - sy - 20);
 
-          if (rightStartsLow && rightTopLines.length > 0 && (firstR || rightTopLines[0].y < sy - 30 * zoom)) {
-            const leftSh = Math.max(120, leftYEnd - sy);
-            const rightSh = Math.max(100, rightTopLimit - headerCut);
+          if (rightStartsLow && (rightTopLines.length > 0 || rightTopHasInk) && (firstR || (rightTopLines.length > 0 && rightTopLines[0].y < sy - 25 * zoom))) {
+            // TRUE WRAP-AROUND: left bottom -> right top
+            const leftH = trimSliceBottomWhitespace(offscreen, leftX, sy, leftW, Math.max(120, leftYEnd - sy), 110);
+            const rightH = trimSliceBottomWhitespace(offscreen, rightX, headerCut, rightW, Math.max(90, rightTopLimit - headerCut), 80);
             slices = [
-              { sx: leftX, sy, sw: leftW, sh: leftSh, label: null },
-              { sx: rightX, sy: headerCut, sw: rightW, sh: rightSh, label: '↳ continuação da questão (coluna direita)' }
+              { src: offscreen, sx: leftX, sy, sw: leftW, sh: leftH, label: null },
+              { src: offscreen, sx: rightX, sy: headerCut, sw: rightW, sh: rightH, label: '↳ continuação da questão (coluna direita)' }
             ];
             matched = true;
-          } else if (!firstR && rightTopLines.length > 0) {
-            slices = [{ sx: leftX, sy, sw: Math.floor(W * 0.956), sh: Math.max(140, footerCut - sy), label: null }];
+            isLastQuestionOnPage = !firstR;
+          } else if (!firstR && (rightTopLines.length > 0 || rightBandHasWideInk)) {
+            // Wide diagram/table spanning both columns at same height
+            const fullH = trimSliceBottomWhitespace(offscreen, leftX, sy, fullW, Math.max(140, footerCut - sy), 120);
+            slices = [{ src: offscreen, sx: leftX, sy, sw: fullW, sh: fullH, label: null }];
             matched = true;
+            isLastQuestionOnPage = true;
           } else {
-            slices = [{ sx: leftX, sy, sw: leftW, sh: Math.max(120, leftYEnd - sy), label: null }];
+            const leftH = trimSliceBottomWhitespace(offscreen, leftX, sy, leftW, Math.max(120, leftYEnd - sy), 110);
+            slices = [{ src: offscreen, sx: leftX, sy, sw: leftW, sh: leftH, label: null }];
             matched = true;
+            isLastQuestionOnPage = !firstR;
           }
         } else {
-          const wideLines = !hasRightOverlap
-            ? rightSide.lines.filter(l => l.y >= sy && l.y <= leftYEnd - 10)
-            : [];
-          if (!hasRightOverlap && wideLines.length > 0 && rightSide.headers.length === 0) {
-            slices = [{ sx: leftX, sy, sw: Math.floor(W * 0.956), sh: Math.max(140, leftYEnd - sy), label: null }];
+          // Another question exists below in left column — check if THIS question has a wide figure spanning right (pixel scan!)
+          const rightHasAnyBelow = rightSide.headers.length > 0;
+          const rightBandHasInk = !hasRightOverlap && !rightHasAnyBelow &&
+            hasDarkInkInRect(offscreen, rightX + 24, sy + 12, rightW - 36, leftYEnd - sy - 20);
+          if (rightBandHasInk) {
+            const fullH = trimSliceBottomWhitespace(offscreen, leftX, sy, fullW, Math.max(140, leftYEnd - sy), 120);
+            slices = [{ src: offscreen, sx: leftX, sy, sw: fullW, sh: fullH, label: null }];
           } else {
-            slices = [{ sx: leftX, sy, sw: leftW, sh: Math.max(120, leftYEnd - sy), label: null }];
+            const leftH = trimSliceBottomWhitespace(offscreen, leftX, sy, leftW, Math.max(120, leftYEnd - sy), 110);
+            slices = [{ src: offscreen, sx: leftX, sy, sw: leftW, sh: leftH, label: null }];
           }
           matched = true;
+          isLastQuestionOnPage = false;
         }
+      }
+
+      // CROSS-PAGE CONTINUATION DETECTION (Page P -> Page P + 1)!
+      // If this is the last question on Page P, check if Page P+1 starts with its continuation before the next QUESTÃO!
+      if (matched && isLastQuestionOnPage && activePageNum + 1 <= doc.numPages) {
+        try {
+          const nextPageData = await getRenderedPdfPage(doc, filename, activePageNum + 1, baseScale);
+          const nextHdrs = extractPageQuestionHeaders(nextPageData.textContent, nextPageData.viewport, zoom);
+          const nW = nextPageData.offscreen.width;
+          const nH = nextPageData.offscreen.height;
+          const nHead = Math.floor(nH * 0.062);
+          const nFoot = Math.floor(nH * 0.958);
+          const nLeftX = Math.floor(nW * 0.022);
+          const nLeftW = Math.floor(nW * 0.495);
+
+          const firstNextL = nextHdrs.leftSide.headers[0] || null;
+          const nextLeftLimit = firstNextL ? Math.floor(firstNextL.y - 20 * zoom) : nFoot;
+          const nextLeftStartsLow = !firstNextL || firstNextL.y > nHead + 92 * zoom;
+
+          if (nextLeftStartsLow && nextLeftLimit - nHead >= 75) {
+            const topLines = nextHdrs.leftSide.lines.filter(l => l.y >= nHead + 8 && l.y <= nextLeftLimit - 10);
+            const isCover = isNonQuestionCoverOrBanner(topLines);
+            const hasTopInk = hasDarkInkInRect(nextPageData.offscreen, nLeftX + 16, nHead + 10, nLeftW - 30, nextLeftLimit - nHead - 18);
+
+            if (!isCover && (topLines.length > 0 || hasTopInk)) {
+              const contH = trimSliceBottomWhitespace(nextPageData.offscreen, nLeftX, nHead, nLeftW, nextLeftLimit - nHead, 70);
+              slices.push({
+                src: nextPageData.offscreen,
+                sx: nLeftX,
+                sy: nHead,
+                sw: nLeftW,
+                sh: contH,
+                label: `↳ continuação na Página ${activePageNum + 1}`
+              });
+            }
+          }
+        } catch (nextErr) {}
       }
     } catch (cropErr) {}
 
     if (!matched) {
-      if (q.col === 'left') slices = [{ sx: leftX, sy: headerCut, sw: leftW, sh: footerCut - headerCut, label: null }];
-      else if (q.col === 'right') slices = [{ sx: rightX, sy: headerCut, sw: rightW, sh: footerCut - headerCut, label: null }];
-      else slices = [{ sx: leftX, sy: headerCut, sw: Math.floor(W * 0.956), sh: footerCut - headerCut, label: null }];
+      if (q.col === 'left') slices = [{ src: offscreen, sx: leftX, sy: headerCut, sw: leftW, sh: footerCut - headerCut, label: null }];
+      else if (q.col === 'right') slices = [{ src: offscreen, sx: rightX, sy: headerCut, sw: rightW, sh: footerCut - headerCut, label: null }];
+      else slices = [{ src: offscreen, sx: leftX, sy: headerCut, sw: fullW, sh: footerCut - headerCut, label: null }];
     }
   }
 
@@ -1996,7 +2193,7 @@ async function renderSmartQuestionCrop(page, viewport, offscreen, q, zoom, targe
       ctx.restore();
       curY += sepHeight;
     }
-    ctx.drawImage(offscreen, s.sx, s.sy, s.sw, s.sh, 0, curY, s.sw, s.sh);
+    ctx.drawImage(s.src, s.sx, s.sy, s.sw, s.sh, 0, curY, s.sw, s.sh);
     curY += s.sh;
   }
 
@@ -2009,6 +2206,7 @@ async function renderQuestionPdf(q) {
   const token = ++STATE.renderToken;
   const statusEl = document.getElementById('pdf-status-msg');
   const canvas = document.getElementById('pdf-canvas');
+  const inkCanvas = document.getElementById('pdf-ink-canvas');
   const canvasWrap = document.getElementById('pdf-canvas-wrap');
   const fallbackFrame = document.getElementById('pdf-fallback-frame');
 
@@ -2023,35 +2221,40 @@ async function renderQuestionPdf(q) {
     return;
   }
 
+  // Immediately hide/clear previous question so old question NEVER stays frozen while loading next!
   fallbackFrame.classList.add('hidden');
-  canvasWrap.classList.remove('hidden');
+  canvasWrap.classList.add('hidden');
+  if (inkCanvas) inkCanvas.getContext('2d').clearRect(0, 0, inkCanvas.width, inkCanvas.height);
   statusEl.classList.remove('hidden');
-  statusEl.textContent = `Renderizando ENEM ${q.ano} · Página ${pageNum}...`;
+  statusEl.textContent = `⏳ Carregando ENEM ${q.ano} · Questão ${q.numero} (Pág. ${pageNum})...`;
 
   try {
-    const doc = await getPdfDoc(q.arquivo_pdf);
-    if (token !== STATE.renderToken) return;
-    const page = await doc.getPage(pageNum);
-    if (token !== STATE.renderToken) return;
-
     const baseScale = 1.85 * STATE.session.zoom;
-    const viewport = page.getViewport({ scale: baseScale });
-    const offscreen = document.createElement('canvas');
-    offscreen.width = Math.floor(viewport.width);
-    offscreen.height = Math.floor(viewport.height);
-    await page.render({ canvasContext: offscreen.getContext('2d'), viewport }).promise;
+    const doc = await getPdfDoc(q.arquivo_pdf);
     if (token !== STATE.renderToken) return;
 
     const extraPad = INK_STATE.solver.scratchpad ? Math.round(520 * STATE.session.zoom) : 0;
     await renderSmartQuestionCrop(
-      page, viewport, offscreen, q, STATE.session.zoom, canvas,
+      doc, q.arquivo_pdf, pageNum, baseScale, q, STATE.session.zoom, canvas,
       STATE.session.pdfMode === 'crop', extraPad
     );
     if (token !== STATE.renderToken) return;
 
     statusEl.classList.add('hidden');
+    canvasWrap.classList.remove('hidden');
     document.getElementById('pdf-viewer-box').scrollTop = 0;
     syncInkOverlay('solver', q.id);
+
+    // Background prefetch next 2 questions so clicking "Próxima ▶" is instant!
+    const upcoming = [];
+    for (let offset = 1; offset <= 2; offset++) {
+      const nextId = STATE.session.questionIds[STATE.session.index + offset];
+      if (nextId) {
+        const nextQ = getQuestionById(nextId);
+        if (nextQ) upcoming.push(nextQ);
+      }
+    }
+    prefetchQuestionsInBackground(upcoming, baseScale);
   } catch (err) {
     console.warn('PDF.js render failed, falling back to iframe:', err);
     statusEl.classList.add('hidden');
@@ -6369,6 +6572,7 @@ async function renderSimuladoPdf(q, active) {
   const token = ++STATE.simUi.renderToken;
   const statusEl = document.getElementById('sim-pdf-status');
   const canvas = document.getElementById('sim-pdf-canvas');
+  const inkCanvas = document.getElementById('sim-ink-canvas');
   const wrap = document.getElementById('sim-pdf-canvas-wrap');
   const fallback = document.getElementById('sim-pdf-fallback');
 
@@ -6389,33 +6593,38 @@ async function renderSimuladoPdf(q, active) {
   }
 
   fallback.classList.add('hidden');
-  wrap.classList.remove('hidden');
+  wrap.classList.add('hidden');
+  if (inkCanvas) inkCanvas.getContext('2d').clearRect(0, 0, inkCanvas.width, inkCanvas.height);
   statusEl.classList.remove('hidden');
-  statusEl.textContent = `Carregando ENEM ${active.ano} · Página ${pageNum}...`;
+  statusEl.textContent = `⏳ Carregando ENEM ${active.ano} · Questão ${q.numero} (Pág. ${pageNum})...`;
 
   try {
-    const doc = await getPdfDoc(filename);
-    if (token !== STATE.simUi.renderToken) return;
-    const page = await doc.getPage(pageNum);
-    if (token !== STATE.simUi.renderToken) return;
-
     const baseScale = 1.8 * STATE.simUi.zoom;
-    const viewport = page.getViewport({ scale: baseScale });
-    const offscreen = document.createElement('canvas');
-    offscreen.width = Math.floor(viewport.width);
-    offscreen.height = Math.floor(viewport.height);
-    await page.render({ canvasContext: offscreen.getContext('2d'), viewport }).promise;
+    const doc = await getPdfDoc(filename);
     if (token !== STATE.simUi.renderToken) return;
 
     const extraPad = INK_STATE.sim.scratchpad ? Math.round(520 * STATE.simUi.zoom) : 0;
     await renderSmartQuestionCrop(
-      page, viewport, offscreen, q, STATE.simUi.zoom, canvas,
+      doc, filename, pageNum, baseScale, q, STATE.simUi.zoom, canvas,
       (!isEssayMode && STATE.simUi.pdfMode === 'crop'), extraPad
     );
     if (token !== STATE.simUi.renderToken) return;
 
     statusEl.classList.add('hidden');
+    wrap.classList.remove('hidden');
     syncInkOverlay('sim', isEssayMode ? `essay_${active.ano}` : q.id);
+
+    // Prefetch next 2 questions in the simulado for instant switching
+    const upcoming = [];
+    const curIdx = active.currentIndex || 0;
+    for (let offset = 1; offset <= 2; offset++) {
+      const nid = active.questionIds[curIdx + offset];
+      if (nid) {
+        const nq = getQuestionById(nid);
+        if (nq) upcoming.push(nq);
+      }
+    }
+    prefetchQuestionsInBackground(upcoming, baseScale);
   } catch (err) {
     statusEl.classList.add('hidden');
     wrap.classList.add('hidden');
@@ -6859,16 +7068,10 @@ async function openSimQuestionInspector(attemptId, qId) {
   try {
     if (typeof window.pdfjsLib !== 'undefined') {
       const doc = await getPdfDoc(q.arquivo_pdf);
-      const page = await doc.getPage(q.page);
-      const viewport = page.getViewport({ scale: 1.55 });
-      const off = document.createElement('canvas');
-      off.width = Math.floor(viewport.width);
-      off.height = Math.floor(viewport.height);
-      await page.render({ canvasContext: off.getContext('2d'), viewport }).promise;
       const cv = document.getElementById('sim-rev-pdf-canvas');
       const st = document.getElementById('sim-rev-pdf-status');
       if (cv) {
-        await renderSmartQuestionCrop(page, viewport, off, q, 0.85, cv, true, 0);
+        await renderSmartQuestionCrop(doc, q.arquivo_pdf, q.page, 1.55, q, 0.85, cv, true, 0);
       }
       if (st) st.classList.add('hidden');
     }
