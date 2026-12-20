@@ -21,6 +21,7 @@ const STATE = {
   deepChapterMap: new Map(),
   deepByFileMap: new Map(),
   materiais: null,
+  altExps: {},
   meta: null,
   topicFrequency: {}, // assunto -> count (for selected language)
   selectedSummaryTopic: null,
@@ -1714,6 +1715,67 @@ function renderStudySuggestionBox(q, ans) {
   `;
 }
 
+function cleanAltExplanationPrefix(txt) {
+  if (!txt) return '';
+  const stripped = String(txt).replace(/^(?:alternativa\s+[A-E]\s*[:—–-]?\s*)?(?:correta|incorreta|anulada)\s*[:—–-]\s*/i, '').trim();
+  if (!stripped) return String(txt).trim();
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
+function renderAlternativesAnalysisHtml(q, userChosenOpt) {
+  const altMap = STATE.altExps && q ? STATE.altExps[q.id] : null;
+  if (!altMap || typeof altMap !== 'object') return '';
+
+  const letters = ['A', 'B', 'C', 'D', 'E'];
+  const correctLetter = q.anulada ? null : q.gabarito;
+  const chosen = userChosenOpt && letters.includes(userChosenOpt) ? userChosenOpt : null;
+  const isWrongPick = Boolean(chosen && !q.anulada && chosen !== correctLetter);
+
+  let html = '';
+  if (isWrongPick && altMap[chosen]) {
+    html += `
+      <div class="exp-alt-wrong-callout">
+        <div class="exp-alt-wrong-title">❌ Por que a alternativa ${chosen} (que você marcou) está incorreta:</div>
+        <div class="exp-alt-wrong-body">${escapeHtml(cleanAltExplanationPrefix(altMap[chosen]))}</div>
+      </div>
+    `;
+  }
+
+  const rowsHtml = letters.map(letter => {
+    const txt = altMap[letter];
+    if (!txt) return '';
+    let itemCls = 'is-distractor';
+    let statusLabel = '✕ Incorreta';
+    if (q.anulada) {
+      itemCls = 'is-annulled';
+      statusLabel = chosen === letter ? '⚠️ Anulada (Sua marcação)' : '⚠️ Questão Anulada';
+    } else if (letter === correctLetter) {
+      itemCls = 'is-correct';
+      statusLabel = chosen === letter ? '✅ Correta · Sua resposta' : '✅ Correta (Gabarito)';
+    } else if (letter === chosen) {
+      itemCls = 'is-user-wrong';
+      statusLabel = '❌ Sua resposta · Incorreta';
+    }
+    return `
+      <div class="exp-alt-item ${itemCls}">
+        <span class="exp-alt-letter">${letter}</span>
+        <div class="exp-alt-content">
+          <div class="exp-alt-status">${statusLabel}</div>
+          <div class="exp-alt-desc">${escapeHtml(cleanAltExplanationPrefix(txt))}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (!rowsHtml) return '';
+
+  html += `
+    <div class="exp-label">Análise de Cada Alternativa (A–E)</div>
+    <div class="exp-alt-list">${rowsHtml}</div>
+  `;
+  return html;
+}
+
 function renderExplanationPanel(q) {
   const hiddenEl = document.getElementById('exp-hidden-state');
   const visEl = document.getElementById('exp-visible-state');
@@ -1745,6 +1807,19 @@ function renderExplanationPanel(q) {
 
   document.getElementById('exp-titulo').textContent = q.titulo;
   document.getElementById('exp-text').textContent = q.explicacao;
+
+  const altBox = document.getElementById('exp-alternatives-box');
+  if (altBox) {
+    const chosenOpt = STATE.user.answers[q.id]?.chosen || null;
+    const altHtml = renderAlternativesAnalysisHtml(q, chosenOpt);
+    if (altHtml) {
+      altBox.innerHTML = altHtml;
+      altBox.classList.remove('hidden');
+    } else {
+      altBox.innerHTML = '';
+      altBox.classList.add('hidden');
+    }
+  }
 
   const diffCls = q.dificuldade === 'Fácil' ? 'badge-facil' : q.dificuldade === 'Médio' ? 'badge-medio' : 'badge-dificil';
   const freq = STATE.topicFrequency[q.assunto] || 0;
@@ -5518,12 +5593,13 @@ async function init() {
   loadLocalProgress();
 
   try {
-    const [qRes, tRes, rRes, dRes, mRes, pRes] = await Promise.all([
+    const [qRes, tRes, rRes, dRes, mRes, aRes, pRes] = await Promise.all([
       fetch('./data/questoes_all.json'),
       fetch('./data/taxonomia.json'),
       fetch('./data/resumos.json').catch(() => null),
       fetch('./data/resumos_aprofundados.json').catch(() => null),
       fetch('./data/materiais_index.json').catch(() => null),
+      fetch('./data/explicacoes_alternativas.json').catch(() => null),
       fetch('/api/progress', { cache: 'no-store' }).catch(() => null)
     ]);
 
@@ -5557,6 +5633,9 @@ async function init() {
       STATE.materiais = await mRes.json();
       const libBadge = document.getElementById('lib-total-pdfs-badge');
       if (libBadge && STATE.materiais.total_pdfs) libBadge.textContent = STATE.materiais.total_pdfs;
+    }
+    if (aRes && aRes.ok) {
+      try { STATE.altExps = await aRes.json(); } catch (e) { STATE.altExps = {}; }
     }
 
     STATE.questionMap = new Map(STATE.allQuestions.map(q => [q.id, q]));
@@ -7056,6 +7135,10 @@ async function openSimQuestionInspector(attemptId, qId) {
       <strong>💡 Explicação Oficial (${escapeHtml(q.titulo || '')}):</strong>
       <p class="mt-6" style="line-height:1.55">${escapeHtml(q.explicacao || 'Sem explicação cadastrada.')}</p>
     </div>
+    ${(() => {
+      const simAltHtml = renderAlternativesAnalysisHtml(q, ch);
+      return simAltHtml ? `<div class="mt-12">${simAltHtml}</div>` : '';
+    })()}
     <div class="flex-row gap-8 mt-16" style="flex-wrap:wrap">
       ${deepCap ? `<button type="button" class="btn btn-sm btn-primary" onclick="closeSimReviewQModal();openDeepChapterModal('${escapeAttr(deepCap.id)}', ${deepSec?.id ? `'${escapeAttr(deepSec.id)}'` : 'null'})">📘 Resumo Aprofundado: ${escapeHtml(deepCap.titulo)}</button>` : ''}
       ${STATE.resumos?.[q.assunto] ? `<button type="button" class="btn btn-sm btn-secondary" onclick="closeSimReviewQModal();openSummaryModal('${escapeAttr(q.assunto)}')">📖 Resumo ENEM: ${escapeHtml(q.assunto)}</button>` : ''}
